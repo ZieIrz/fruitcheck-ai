@@ -20,12 +20,15 @@ if (typeof self !== 'undefined' && !self.crossOriginIsolated && env.backends?.on
 const MODEL_ID = 'onnx-community/TinyCLIP-ViT-40M-32-Text-19M-LAION400M-ONNX';
 
 const FRUIT_PROMPTS = [
-  { key: 'pisang', text: 'a photo of bananas' },
-  { key: 'pisang', text: 'a photo of yellow, green, or rotten brown dark bananas' },
-  { key: 'stroberi', text: 'a photo of strawberries' },
-  { key: 'stroberi', text: 'a photo of fresh red, unripe pale, or rotten moldy strawberries' },
-  { key: 'tomat', text: 'a photo of tomatoes' },
-  { key: 'tomat', text: 'a photo of fresh red, green unripe, or rotten tomatoes' },
+  { key: 'pisang', text: 'a close-up photo of a curved long banana with a thick peel' },
+  { key: 'pisang', text: 'a photo of a bunch of long curved yellow bananas with dark tips' },
+  { key: 'pisang', text: 'a photo of green or yellow banana fruit, long and curved with smooth peel' },
+  { key: 'stroberi', text: 'a close-up photo of a red heart-shaped strawberry covered in tiny yellow seeds with a leafy green cap' },
+  { key: 'stroberi', text: 'a photo of strawberries, small red cone-shaped berries with many visible seeds on the outside' },
+  { key: 'stroberi', text: 'a photo of one strawberry berry with a textured seeded surface and green leafy top' },
+  { key: 'tomat', text: 'a close-up photo of a round smooth red tomato with a green star-shaped stem' },
+  { key: 'tomat', text: 'a photo of tomatoes, large round smooth shiny fruits with green leafy stems' },
+  { key: 'tomat', text: 'a photo of one round red tomato with glossy unseeded skin and a green calyx' },
   { key: 'other', text: 'a photo of a different object, person, room, or other fruit' },
 ];
 
@@ -144,7 +147,8 @@ self.addEventListener('message', async (event) => {
 
       // Zero-shot scores are relative rankings, not calibrated probabilities. Reject
       // weak/close matches instead of presenting a guess as a confident detection.
-      if (!topFruit || topFruit.key === 'other' || topFruit.score < 0.34 || fruitGap < 0.08) {
+      const fruitIsAmbiguous = Boolean(topFruit && topFruit.key !== 'other' && fruitGap < 0.14);
+      if (!topFruit || topFruit.key === 'other' || topFruit.score < 0.34 || fruitIsAmbiguous) {
         self.postMessage({
           id,
           type: 'classify_done',
@@ -155,6 +159,7 @@ self.addEventListener('message', async (event) => {
             fruitScore: topFruit?.score || 0,
             fruitScores: fruitRanked,
             ripenessScores: [],
+            uncertain: fruitIsAmbiguous,
             modelId: MODEL_ID,
           },
         });
