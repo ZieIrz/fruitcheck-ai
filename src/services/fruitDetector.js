@@ -6,8 +6,8 @@
  * 1. Ensemble TinyCLIP-ViT-40M + CLIP ViT-B/32 via @huggingface/transformers di Web Worker
  *    - Tahap 1: Mengenali jenis buah (Pisang, Stroberi, Tomat) & menolak objek di luar dukungan.
  *    - Tahap 2: Menilai kematangan & pembusukan dengan prompt-ensembling berbasis dataset LAION-400M.
- * 2. Kalibrasi permukaan Canvas HSV untuk indikasi gelap/memar yang terlihat.
- *    Jika model tidak tersedia atau hasilnya ragu, sistem menahan hasil.
+ * 2. Canvas HSV hanya menghasilkan metrik diagnostik; warna seluruh frame
+ *    tidak dipakai untuk membatalkan prediksi status buah.
  *
  * Tetap menyediakan `registerCustomModel()` untuk integrasi ke model kustom
  * (Teachable Machine, TensorFlow.js, atau API Vision seperti Roboflow).
@@ -522,43 +522,14 @@ function classifyFallbackFromFeatures(features, hintText = '') {
 }
 
 /**
- * Kalibrasi keamanan kerusakan permukaan untuk menjaga akurasi bila model AI
- * ragu antara matang vs busuk pada buah yang sangat gelap/memar.
+ * Gunakan skor relatif dari model. HSV seluruh frame tidak cukup akurat untuk
+ * mengubah status karena latar dan bayangan dapat ikut terlihat gelap.
  */
-function calibrateRipenessWithSurface(aiResult, features) {
-  let { statusKey, statusScore, ripenessScores = [] } = aiResult;
-  const rottenEntry = ripenessScores.find((r) => r.key === 'busuk');
-  const rottenProb = rottenEntry?.score || 0;
-
-  // Pengaman keselamatan (terutama untuk teman tunanetra):
-  // Jika prediksi "matang" masih ragu (< 62%) dan sinyal "busuk" cukup terlihat (>= 18%)
-  // serta piksel buah jelas gelap/memar (darkPct >= 25% & avgBrightness <= 0.46),
-  // tandai sebagai Busuk agar tidak salah dianggap aman dikonsumsi.
-  if (
-    statusKey === 'matang' &&
-    statusScore < 0.62 &&
-    rottenProb >= 0.18 &&
-    features.rawDarkPct >= 25 &&
-    features.avgBrightness <= 0.46
-  ) {
-    const adjustedConf = Math.round(
-      Math.min(92, Math.max(76, 68 + features.rawDarkPct * 0.4 + rottenProb * 25))
-    );
-    return {
-      statusKey: 'busuk',
-      confidence: adjustedConf,
-      calibrated: true,
-    };
-  }
-
-  // Konversi skor AI mentah ke rentang kepercayaan yang jujur dan mudah dibaca
-  const fruitConf = aiResult.fruitScore || 0.85;
-  const combined = statusScore * 0.7 + fruitConf * 0.3;
+function scoreRipenessPrediction(aiResult) {
+  const combined = aiResult.statusScore * 0.7 + aiResult.fruitScore * 0.3;
   return {
-    statusKey,
-    // Relative ensemble score, not a calibrated probability of correctness.
+    statusKey: aiResult.statusKey,
     confidence: Math.max(0, Math.min(100, Math.round(combined * 100))),
-    calibrated: false,
   };
 }
 
@@ -696,9 +667,9 @@ export async function detectFruit(input, options = {}) {
         };
       }
 
-      const calibrated = calibrateRipenessWithSurface(aiResult, features);
+      const prediction = scoreRipenessPrediction(aiResult);
       const fruit = FRUIT_CATALOG[aiResult.fruitKey] || FRUIT_CATALOG.pisang;
-      const ripeness = RIPENESS_CATALOG[calibrated.statusKey] || RIPENESS_CATALOG.matang;
+      const ripeness = RIPENESS_CATALOG[prediction.statusKey] || RIPENESS_CATALOG.matang;
 
       return {
         id: `scan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -707,11 +678,9 @@ export async function detectFruit(input, options = {}) {
         fruitName: fruit.name,
         statusKey: ripeness.key,
         statusLabel: ripeness.label,
-        confidence: calibrated.confidence,
+        confidence: prediction.confidence,
         recommendation: ripeness.recommendation,
-        detailNote: calibrated.calibrated
-          ? `${ripeness.detailNote} (Dikonfirmasi dari tingkat penggelapan permukaan ${features.rawDarkPct.toFixed(0)}%.)`
-          : ripeness.detailNote,
+        detailNote: ripeness.detailNote,
         storageTip: ripeness.storageTip,
         voiceText: buildVoiceMessage(fruit.name, ripeness.key),
         colorMetrics: features,
@@ -719,15 +688,13 @@ export async function detectFruit(input, options = {}) {
           fruitScores: aiResult.fruitScores || [],
           ripenessScores: aiResult.ripenessScores || [],
           modelScores: aiResult.modelScores || null,
-          calibrated: calibrated.calibrated,
+          calibrated: false,
         },
         imageDataUrl,
         thumbnailDataUrl,
         timestamp: new Date().toISOString(),
         source,
-        modelUsed: calibrated.calibrated
-          ? `${aiResult.modelIds?.length > 1 ? AI_MODEL_NAME : 'TinyCLIP-ViT-40M'} + Kalibrasi Permukaan`
-          : aiResult.modelIds?.length > 1 ? AI_MODEL_NAME : 'TinyCLIP-ViT-40M',
+        modelUsed: aiResult.modelIds?.length > 1 ? AI_MODEL_NAME : 'TinyCLIP-ViT-40M',
       };
     } catch (err) {
       const errMsg = err?.message || String(err);
