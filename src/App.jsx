@@ -337,7 +337,7 @@ export default function App() {
   );
 
   const handlePreloadAI = useCallback(() => {
-    speakText('Sedang memuat model AI vision TinyCLIP agar deteksi lebih akurat.');
+    speakText('Sedang memuat dua model AI vision untuk membandingkan hasil deteksi.');
     preloadAIModel().then((ok) => {
       if (ok) speakText('Model AI sudah siap digunakan.');
     });

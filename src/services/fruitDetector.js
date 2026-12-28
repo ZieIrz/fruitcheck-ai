@@ -3,7 +3,7 @@
  * Modul layanan deteksi kematangan buah Hybrid AI untuk FruitCheck AI.
  *
  * Arsitektur 2-lapis akurat:
- * 1. Model AI Vision Nyata (TinyCLIP-ViT-40M ONNX via @huggingface/transformers di Web Worker)
+ * 1. Ensemble TinyCLIP-ViT-40M + CLIP ViT-B/32 via @huggingface/transformers di Web Worker
  *    - Tahap 1: Mengenali jenis buah (Pisang, Stroberi, Tomat) & menolak objek di luar dukungan.
  *    - Tahap 2: Menilai kematangan & pembusukan dengan prompt-ensembling berbasis dataset LAION-400M.
  * 2. Kalibrasi permukaan Canvas HSV untuk indikasi gelap/memar yang terlihat.
@@ -13,7 +13,7 @@
  * (Teachable Machine, TensorFlow.js, atau API Vision seperti Roboflow).
  */
 
-export const AI_MODEL_NAME = 'TinyCLIP-ViT-40M (LAION-400M)';
+export const AI_MODEL_NAME = 'TinyCLIP-ViT-40M + CLIP ViT-B/32';
 
 export const FRUIT_CATALOG = {
   pisang: {
@@ -206,7 +206,7 @@ function getOrCreateWorker() {
       if (data.type === 'status' && data.status === 'downloading') {
         updateAIStatus({
           state: 'downloading',
-          message: 'Mengunduh model AI TinyCLIP (hanya sekali, tersimpan di cache)...',
+          message: 'Mengunduh dua model AI vision (hanya sekali, tersimpan di cache)...',
         });
         return;
       }
@@ -215,16 +215,7 @@ function getOrCreateWorker() {
         updateAIStatus({
           state: 'downloading',
           progress: data.progress,
-          message: `Mengunduh model AI TinyCLIP (${data.progress}%)...`,
-        });
-        return;
-      }
-
-      if (data.type === 'status' && data.status === 'ready') {
-        updateAIStatus({
-          state: 'ready',
-          progress: 100,
-          message: 'Model AI Vision siap digunakan',
+          message: `Mengunduh model AI vision (${data.progress}%)...`,
         });
         return;
       }
@@ -291,7 +282,7 @@ function extractRgbaFrame(img, maxDim = 256) {
 }
 
 /**
- * Muat model AI TinyCLIP terlebih dahulu (opsional, dipanggil dari tombol pengguna).
+ * Muat kedua model AI vision terlebih dahulu (opsional, dipanggil dari tombol pengguna).
  */
 export async function preloadAIModel() {
   if (aiStatus.state === 'ready') return true;
@@ -300,7 +291,7 @@ export async function preloadAIModel() {
   updateAIStatus({
     state: 'downloading',
     progress: 2,
-    message: 'Menyiapkan model AI TinyCLIP (LAION-400M)...',
+    message: 'Menyiapkan model AI vision TinyCLIP + CLIP...',
   });
 
   try {
@@ -308,14 +299,14 @@ export async function preloadAIModel() {
     updateAIStatus({
       state: 'ready',
       progress: 100,
-      message: 'Model AI Vision siap digunakan',
+      message: 'Dua model AI vision siap digunakan',
     });
     return true;
   } catch {
     updateAIStatus({
       state: 'fallback',
       progress: 0,
-      message: 'Model AI belum dapat diunduh — memakai mode Analisis Warna Canvas',
+      message: 'Model AI belum dapat diunduh; hasil deteksi akan ditahan',
     });
     return false;
   }
@@ -631,20 +622,20 @@ export async function detectFruit(input, options = {}) {
     };
   }
 
-  // 2) Model AI Vision Nyata: TinyCLIP-ViT-40M di Web Worker (dipakai untuk SEMUA foto: kamera, unggah, & demo!)
+  // 2) Ensemble TinyCLIP + CLIP: kedua model harus sepakat pada jenis dan status buah.
   if (!skipAI && typeof Worker !== 'undefined') {
     try {
       onProgressMessage?.(
         aiStatus.state === 'ready'
-          ? 'Menganalisis objek & kematangan dengan AI TinyCLIP...'
-          : 'Memuat model AI TinyCLIP (sekali unduh, tersimpan di browser)...'
+          ? 'Membandingkan hasil dua model AI vision...'
+          : 'Memuat dua model AI vision (di-cache setelah unduhan pertama)...'
       );
 
       if (aiStatus.state !== 'ready') {
         updateAIStatus({
           state: 'downloading',
           progress: Math.max(aiStatus.progress, 2),
-          message: 'Menyiapkan model AI TinyCLIP (LAION-400M)...',
+          message: 'Menyiapkan TinyCLIP + CLIP ViT-B/32...',
         });
       }
 
@@ -664,7 +655,7 @@ export async function detectFruit(input, options = {}) {
       updateAIStatus({
         state: 'ready',
         progress: 100,
-        message: 'Model AI Vision siap digunakan',
+        message: 'Dua model AI vision siap digunakan',
       });
 
       // Objek di luar Pisang / Stroberi / Tomat
@@ -691,6 +682,7 @@ export async function detectFruit(input, options = {}) {
           aiScores: {
             fruitScores: aiResult.fruitScores || [],
             ripenessScores: [],
+            modelScores: aiResult.modelScores || null,
             calibrated: false,
           },
           imageDataUrl,
@@ -723,6 +715,7 @@ export async function detectFruit(input, options = {}) {
         aiScores: {
           fruitScores: aiResult.fruitScores || [],
           ripenessScores: aiResult.ripenessScores || [],
+          modelScores: aiResult.modelScores || null,
           calibrated: calibrated.calibrated,
         },
         imageDataUrl,
@@ -735,7 +728,7 @@ export async function detectFruit(input, options = {}) {
       };
     } catch (err) {
       const errMsg = err?.message || String(err);
-      console.warn('[FruitCheck AI] Worker TinyCLIP gagal; hasil akan ditahan:', errMsg);
+      console.warn('[FruitCheck AI] Ensemble model gagal; hasil akan ditahan:', errMsg);
       updateAIStatus({
         state: 'fallback',
         progress: 0,

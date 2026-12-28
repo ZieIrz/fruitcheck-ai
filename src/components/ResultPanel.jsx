@@ -285,7 +285,7 @@ export default function ResultPanel({
                         </p>
                       </div>
 
-                      {/* Real AI Ripeness Scores (when TinyCLIP Vision ran) */}
+                      {/* Ripeness ensemble scores, when the vision models ran */}
                       {result.aiScores?.ripenessScores?.length > 0 && (
                         <div className="bento-subtle mt-4 p-4">
                           <p
