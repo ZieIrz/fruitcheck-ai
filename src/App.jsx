@@ -530,6 +530,10 @@ export default function App() {
         <div className="mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-2 px-4 text-center text-xs sm:flex-row sm:px-6 sm:text-left sm:text-sm lg:px-8">
           <p className="font-bold" style={{ color: 'var(--text-primary)' }}>
             FruitCheck AI — Deteksi Kematangan Buah Inklusif
+            <br />
+            <span className="font-normal" style={{ color: 'var(--text-muted)' }}>
+              Buatan LULU NURNABILA
+            </span>
           </p>
           <p style={{ color: 'var(--text-muted)' }}>
             Pisang · Stroberi · Tomat · Narasi Suara Bahasa Indonesia (Web Speech API)
