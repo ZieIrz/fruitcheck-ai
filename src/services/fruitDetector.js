@@ -567,9 +567,11 @@ export async function detectFruit(input, options = {}) {
   // Gemini is used only when the server confirms a key is configured. The
   // browser sends the image to our own endpoint and never receives the key.
   if (!skipAI) {
+    let geminiConfigured = false;
     try {
-      const statusResponse = await fetch('/api/status', { signal: AbortSignal.timeout(2500) });
+      const statusResponse = await fetch('/api/status', { signal: AbortSignal.timeout(10000) });
       const serverStatus = statusResponse.ok ? await statusResponse.json() : null;
+      geminiConfigured = Boolean(serverStatus?.geminiConfigured);
       if (serverStatus?.geminiConfigured) {
         onProgressMessage?.('Menganalisis foto dengan Gemini...');
         const response = await fetch('/api/gemini/detect', {
@@ -630,6 +632,35 @@ export async function detectFruit(input, options = {}) {
       }
     } catch (error) {
       console.warn('[FruitCheck AI] Gemini tidak tersedia; mencoba model lokal:', error?.message || error);
+      if (geminiConfigured) {
+        const message = error?.message || 'Gemini gagal menganalisis foto.';
+        updateAIStatus({
+          state: 'error',
+          progress: 0,
+          modelName: 'Gemini tidak tersedia',
+          message: `Analisis Gemini gagal: ${message}`,
+        });
+        return {
+          id: `scan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          supported: false,
+          fruitKey: 'other',
+          fruitName: 'Analisis Gemini Gagal',
+          statusKey: 'unsupported',
+          statusLabel: 'Coba Pindai Ulang',
+          confidence: 0,
+          recommendation: 'Coba lagi dengan koneksi internet yang stabil. Hasil belum dapat dipastikan.',
+          detailNote: message,
+          storageTip: 'Jangan gunakan hasil yang belum terkonfirmasi untuk menilai kondisi buah.',
+          voiceText: 'Analisis Gemini gagal. Hasil belum dapat dipastikan. Periksa koneksi lalu pindai ulang.',
+          colorMetrics: features,
+          aiScores: null,
+          imageDataUrl,
+          thumbnailDataUrl,
+          timestamp: new Date().toISOString(),
+          source,
+          modelUsed: 'Gemini gagal',
+        };
+      }
     }
   }
 
