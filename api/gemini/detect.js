@@ -1,5 +1,5 @@
 const MAX_BODY = 8 * 1024 * 1024;
-const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const prompt = `Periksa kondisi satu buah pada foto. Balas HANYA JSON valid dengan format {"fruitKey":"pisang|stroberi|tomat|other","statusKey":"belum_matang|matang|busuk|unsupported","confidence":0-100,"reason":"alasan singkat bahasa Indonesia"}. Kenali buah dari bentuknya, bukan hanya warna.
 
 Aturan tomat: klasifikasikan BUSUK bila tampak salah satu tanda kuat berikut: jamur berbulu putih/abu/hijau yang menempel pada kulit; bercak cokelat atau hitam yang cekung, basah, melunak, atau meluas; kulit keriput/kolaps pada area rusak; atau daging yang tampak hancur/bocor. Tanda busuk tetap berlaku meski sebagian tomat masih merah atau hijau. Jangan menyebut tomat busuk hanya karena warna kulit tidak rata, ada bercak kecil kering, pantulan cahaya, bayangan, atau kelopak/tangkai hijau. Tomat yang hijau merata dan utuh biasanya belum matang; tomat merah yang utuh dan tidak rusak biasanya matang.
@@ -40,7 +40,7 @@ export default async function handler(req, res) {
         responseMimeType: 'application/json',
         temperature: 0,
         maxOutputTokens: 180,
-        thinkingConfig: { thinkingLevel: 'LOW' },
+        thinkingConfig: { thinkingLevel: MODEL === 'gemini-3.5-flash-lite' ? 'MINIMAL' : 'LOW' },
       },
     });
     let response;

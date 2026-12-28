@@ -13,7 +13,7 @@ if (existsSync('.env')) {
 }
 
 const PORT = Number(process.env.PORT || 8787);
-const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const MAX_BODY = 8 * 1024 * 1024;
 const prompt = `Periksa foto satu buah. Balas HANYA JSON valid dengan format {"fruitKey":"pisang|stroberi|tomat|other","statusKey":"belum_matang|matang|busuk|unsupported","confidence":0-100,"reason":"alasan singkat bahasa Indonesia"}. Identifikasi jenis buah dari bentuk keseluruhan, jangan hanya warna. Status busuk perlu bukti visual kerusakan nyata seperti jamur berbulu (termasuk putih), bagian berlendir/kolaps, busuk cekung, atau pembusukan luas. Bercak warna, biji, pantulan, kulit pisang berbintik kecil, dan warna gelap karena bayangan bukan bukti busuk. Tomat merah yang mulus/utuh adalah matang. Jika bukti busuk tidak jelas, pilih matang atau belum_matang berdasarkan buahnya. Jika foto buram, objek kecil, atau jenisnya tidak yakin, gunakan other dan unsupported. Jangan menilai keamanan konsumsi secara pasti.`;
 

@@ -6,6 +6,6 @@ export default function handler(req, res) {
 
   return res.status(200).json({
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
-    model: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
+    model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   });
 }

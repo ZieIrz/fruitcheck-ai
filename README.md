@@ -41,7 +41,7 @@ npm run build
 npm run preview
 ```
 
-Untuk deployment ke Vercel, endpoint serverless tersedia di folder `api/`. Tambahkan `GEMINI_API_KEY` sebagai Environment Variable bertipe Secret di Vercel, lalu deploy ulang. `GEMINI_MODEL` bersifat opsional. GitHub Pages tidak dapat menjalankan endpoint Node; menambahkan key ke variabel frontend Vite akan mengeksposnya ke publik.
+Untuk deployment ke Vercel, endpoint serverless tersedia di folder `api/`. Tambahkan `GEMINI_API_KEY` sebagai Environment Variable bertipe Secret di Vercel, lalu deploy ulang. `GEMINI_MODEL` bersifat opsional; default-nya `gemini-3.5-flash-lite` untuk respons yang lebih ringan. GitHub Pages tidak dapat menjalankan endpoint Node; menambahkan key ke variabel frontend Vite akan mengeksposnya ke publik.
 
 ## Teknologi
 - React 19 + Vite 6
