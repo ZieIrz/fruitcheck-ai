@@ -457,6 +457,31 @@ export default function App() {
 
   return (
     <div className="flex min-h-svh flex-col">
+      <section
+        aria-label="Informasi penyusun dan dosen pengampu"
+        className="border-b px-4 py-4 text-center sm:py-5"
+        style={{
+          borderColor: 'var(--border-soft)',
+          backgroundColor: 'var(--bg-surface)',
+          color: 'var(--text-secondary)',
+        }}
+      >
+        <div className="mx-auto max-w-5xl space-y-1 text-xs leading-relaxed sm:text-sm">
+          <p className="font-extrabold tracking-wide" style={{ color: 'var(--text-primary)' }}>
+            Created by LULU NURNABILA
+          </p>
+          <p>KELAS 3ELB · PRODI D4 TEKNIK ELEKTRO · POLITEKNIK NEGERI SRIWIJAYA</p>
+          <p>
+            <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+              Dosen Pengampu:
+            </span>{' '}
+            Dr. Nyayu Latifah Husni, S.T., M.T.
+          </p>
+          <p>PROGRAM STUDI DIV TEKNIK ELEKTRO · JURUSAN TEKNIK ELEKTRO</p>
+          <p>POLITEKNIK NEGERI SRIWIJAYA · 2026</p>
+        </div>
+      </section>
+
       <Header
         autoVoice={autoVoice}
         onToggleAutoVoice={handleToggleAutoVoice}
@@ -530,10 +555,6 @@ export default function App() {
         <div className="mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-2 px-4 text-center text-xs sm:flex-row sm:px-6 sm:text-left sm:text-sm lg:px-8">
           <p className="font-bold" style={{ color: 'var(--text-primary)' }}>
             FruitCheck AI — Deteksi Kematangan Buah Inklusif
-            <br />
-            <span className="font-normal" style={{ color: 'var(--text-muted)' }}>
-              Buatan LULU NURNABILA
-            </span>
           </p>
           <p style={{ color: 'var(--text-muted)' }}>
             Pisang · Stroberi · Tomat · Narasi Suara Bahasa Indonesia (Web Speech API)
