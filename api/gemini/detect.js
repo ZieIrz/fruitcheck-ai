@@ -34,15 +34,38 @@ export default async function handler(req, res) {
     const match = typeof imageDataUrl === 'string' && imageDataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+=*)$/);
     if (!match) return send(res, 400, { error: 'Foto harus berupa JPEG, PNG, atau WEBP.' });
 
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: match[1], data: match[2] } }] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0, maxOutputTokens: 180 },
-      }),
-      signal: AbortSignal.timeout(45000),
+    const requestBody = JSON.stringify({
+      contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: match[1], data: match[2] } }] }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0,
+        maxOutputTokens: 180,
+        thinkingConfig: { thinkingLevel: 'LOW' },
+      },
     });
+    let response;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+          body: requestBody,
+          signal: AbortSignal.timeout(20000),
+        });
+      } catch (error) {
+        if (attempt === 0 && error.name === 'TimeoutError') {
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          continue;
+        }
+        throw error;
+      }
+      if (attempt === 0 && response.status === 503) {
+        await response.text();
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        continue;
+      }
+      break;
+    }
     if (!response.ok) {
       const status = response.status;
       console.error(`[Gemini] request failed with HTTP ${status}`);
