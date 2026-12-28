@@ -467,10 +467,7 @@ export default function App() {
         }}
       >
         <div className="mx-auto max-w-5xl space-y-1 text-xs leading-relaxed sm:text-sm">
-          <p className="font-extrabold tracking-wide" style={{ color: 'var(--text-primary)' }}>
-            Created by LULU NURNABILA
-          </p>
-          <p>KELAS 3ELB · PRODI D4 TEKNIK ELEKTRO · POLITEKNIK NEGERI SRIWIJAYA</p>
+          <p className="font-extrabold tracking-wide" style={{ color: 'var(--text-primary)' }}>Created by LULU NURNABILA · KELAS 3ELB · PRODI D4 TEKNIK ELEKTRO</p>
           <p>
             <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
               Dosen Pengampu:
@@ -552,10 +549,7 @@ export default function App() {
           backgroundColor: 'var(--bg-surface)',
         }}
       >
-        <div className="mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-2 px-4 text-center text-xs sm:flex-row sm:px-6 sm:text-left sm:text-sm lg:px-8">
-          <p className="font-bold" style={{ color: 'var(--text-primary)' }}>
-            FruitCheck AI — Deteksi Kematangan Buah Inklusif
-          </p>
+        <div className="mx-auto flex w-full max-w-6xl flex-col items-center justify-center gap-2 px-4 text-center text-xs sm:px-6 sm:text-sm lg:px-8">
           <p style={{ color: 'var(--text-muted)' }}>
             Pisang · Stroberi · Tomat · Narasi Suara Bahasa Indonesia (Web Speech API)
           </p>
