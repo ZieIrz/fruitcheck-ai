@@ -55,10 +55,13 @@ const RIPENESS_PROMPTS = {
   tomat: [
     { key: 'belum_matang', text: 'a photo of unripe raw green tomatoes' },
     { key: 'belum_matang', text: 'a photo of hard green immature tomatoes' },
+    { key: 'belum_matang', text: 'a firm tomato that is still green and not yet ripe' },
     { key: 'matang', text: 'a photo of clean fresh bright red glossy healthy tomatoes' },
     { key: 'matang', text: 'a photo of ripe plump vibrant red tomatoes without bruises' },
+    { key: 'matang', text: 'a ripe healthy tomato with intact smooth red skin and natural highlights' },
     { key: 'busuk', text: 'a photo of rotten moldy dark brown damaged tomatoes' },
     { key: 'busuk', text: 'a photo of spoiled decaying wrinkled bruised tomatoes' },
+    { key: 'busuk', text: 'a rotten tomato with obvious white fuzzy mold patches attached to its red skin' },
   ],
 };
 
@@ -269,7 +272,8 @@ self.addEventListener('message', async (event) => {
       const clipMoldStrong = clipMold?.key === 'jamur' && clipMoldScore >= 0.34 &&
         clipMoldScore - clipCleanScore >= 0.08;
       const moldDetected = Boolean(
-        (tinyMoldStrong && (!verifier || clipMoldStrong || tinyMoldScore >= 0.58)) ||
+        (tinyMoldStrong && (!verifier || clipMoldStrong ||
+          tinyMoldScore >= (topFruit.key === 'tomat' ? 0.48 : 0.58))) ||
         (verifier && clipMoldStrong && tinyMoldScore >= 0.34 && tinyMoldScore > tinyCleanScore)
       );
       const moldScore = verifier ? tinyMoldScore * 0.75 + clipMoldScore * 0.25 : tinyMoldScore;
@@ -292,7 +296,7 @@ self.addEventListener('message', async (event) => {
         const tinyDecayStrong = tinyRotten?.score >= 0.36 && tinyRotten.score - (tinyHealthy?.score || 0) >= 0.1;
         const clipDecayStrong = clipRotten?.score >= 0.36 && clipRotten.score - (clipHealthy?.score || 0) >= 0.1;
         tomatoDecayDetected = Boolean(
-          (tinyDecayStrong && (!verifier || clipDecayStrong || tinyRotten.score >= 0.62)) ||
+          (tinyDecayStrong && (!verifier || clipDecayStrong || tinyRotten.score >= 0.5)) ||
           (verifier && clipDecayStrong && tinyRotten?.score >= 0.34 && tinyRotten.score > (tinyHealthy?.score || 0))
         );
         tomatoDecayScore = verifier
