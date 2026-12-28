@@ -1,13 +1,19 @@
 /**
  * fruitDetector.js
- * Modul layanan deteksi kematangan buah terpisah untuk FruitCheck AI.
+ * Modul layanan deteksi kematangan buah Hybrid AI untuk FruitCheck AI.
  *
- * Struktur ini dirancang modular agar mudah diganti/diintegrasikan dengan model AI asli
- * (TensorFlow.js, Teachable Machine, atau API Vision) melalui `registerCustomModel()`.
+ * Arsitektur 2-lapis akurat:
+ * 1. Model AI Vision Nyata (TinyCLIP-ViT-40M ONNX via @huggingface/transformers di Web Worker)
+ *    - Tahap 1: Mengenali jenis buah (Pisang, Stroberi, Tomat) & menolak objek di luar dukungan.
+ *    - Tahap 2: Menilai kematangan & pembusukan dengan prompt-ensembling berbasis dataset LAION-400M.
+ * 2. Kalibrasi permukaan Canvas HSV untuk indikasi gelap/memar yang terlihat.
+ *    Jika model tidak tersedia atau hasilnya ragu, sistem menahan hasil.
  *
- * Saat ini menggunakan analisis fitur warna & kecerahan berbasis Canvas (HSV)
- * ditambah smart fallback yang akurat untuk demo dan unggahan foto umum.
+ * Tetap menyediakan `registerCustomModel()` untuk integrasi ke model kustom
+ * (Teachable Machine, TensorFlow.js, atau API Vision seperti Roboflow).
  */
+
+export const AI_MODEL_NAME = 'TinyCLIP-ViT-40M (LAION-400M)';
 
 export const FRUIT_CATALOG = {
   pisang: {
@@ -33,7 +39,7 @@ export const RIPENESS_CATALOG = {
     label: 'Belum Matang',
     recommendation: 'Simpan 2–3 hari lagi di suhu ruang sebelum dikonsumsi.',
     detailNote:
-      'Kandungan pigmen hijau/pucat masih dominan. Biarkan buah mematangkan gula alami agar rasa dan tekstur optimal.',
+      'Ciri visual dan pigmen hijau/pucat masih dominan. Biarkan buah mematangkan gula alami agar rasa dan tekstur optimal.',
     storageTip: 'Simpan di tempat sejuk dan kering, jauhkan dari paparan matahari langsung.',
   },
   matang: {
@@ -41,7 +47,7 @@ export const RIPENESS_CATALOG = {
     label: 'Matang',
     recommendation: 'Siap dikonsumsi sekarang dalam kondisi terbaik.',
     detailNote:
-      'Warna kulit cerah merata tanpa bercak pembusukan berarti. Nutrisi, aroma, dan rasa berada di puncak kesegaran.',
+      'Warna kulit cerah merata tanpa tanda pembusukan berarti. Nutrisi, aroma, dan rasa berada di puncak kesegaran.',
     storageTip: 'Segera nikmati atau simpan di lemari pendingin untuk menjaga kesegaran.',
   },
   busuk: {
@@ -49,14 +55,11 @@ export const RIPENESS_CATALOG = {
     label: 'Busuk',
     recommendation: 'Sebaiknya tidak dikonsumsi demi keamanan kesehatan.',
     detailNote:
-      'Terdeteksi dominasi warna gelap, cokelat memar, atau indikasi kerusakan permukaan yang menunjukkan pembusukan.',
+      'Terdeteksi indikasi pembusukan, warna gelap/memar, atau kerusakan permukaan yang menunjukkan penurunan kualitas.',
     storageTip: 'Pisahkan dari buah segar lain agar pembusukan tidak menyebar.',
   },
 };
 
-/**
- * 9 skenario demo interaktif yang langsung siap diuji.
- */
 export const DEMO_SAMPLES = [
   {
     id: 'demo-banana-unripe',
@@ -141,10 +144,10 @@ export const DEMO_SAMPLES = [
   },
 ];
 
-/**
- * Format kalimat narasi suara resmi FruitCheck AI dalam Bahasa Indonesia.
- */
 export function buildVoiceMessage(fruitName, statusKey) {
+  if (statusKey === 'unsupported') {
+    return 'Objek pada gambar tidak dikenali sebagai pisang, stroberi, atau tomat. Silakan arahkan kamera ke salah satu dari ketiga buah tersebut.';
+  }
   if (statusKey === 'belum_matang') {
     return `Buah yang terdeteksi adalah ${fruitName}. Kondisi buah belum matang, sebaiknya tunggu beberapa hari sebelum dikonsumsi.`;
   }
@@ -154,17 +157,178 @@ export function buildVoiceMessage(fruitName, statusKey) {
   return `Buah yang terdeteksi adalah ${fruitName}. Kondisi buah busuk dan tidak aman untuk dikonsumsi.`;
 }
 
-// Adapter model AI eksternal opsional (TensorFlow.js / Teachable Machine / Vision API)
-let customModelAdapter = null;
+// ---------- State & Web Worker Manager untuk Model AI Vision ----------
+let visionWorker = null;
+let workerReqSeq = 0;
+const pendingRequests = new Map();
+const aiListeners = new Set();
+
+let aiStatus = {
+  state: 'idle', // 'idle' | 'downloading' | 'ready' | 'fallback'
+  progress: 0,
+  message: 'Model AI siap dimuat otomatis saat memindai',
+  modelName: AI_MODEL_NAME,
+};
+
+function updateAIStatus(patch) {
+  aiStatus = { ...aiStatus, ...patch };
+  for (const listener of aiListeners) {
+    try {
+      listener(aiStatus);
+    } catch {
+      // Abaikan error listener
+    }
+  }
+}
+
+export function getAIStatus() {
+  return aiStatus;
+}
+
+export function subscribeAIStatus(listener) {
+  aiListeners.add(listener);
+  listener(aiStatus);
+  return () => aiListeners.delete(listener);
+}
+
+function getOrCreateWorker() {
+  if (typeof window === 'undefined' || typeof Worker === 'undefined') return null;
+  if (visionWorker) return visionWorker;
+
+  try {
+    visionWorker = new Worker(new URL('../workers/visionWorker.js', import.meta.url), {
+      type: 'module',
+    });
+
+    visionWorker.addEventListener('message', (event) => {
+      const data = event.data || {};
+
+      if (data.type === 'status' && data.status === 'downloading') {
+        updateAIStatus({
+          state: 'downloading',
+          message: 'Mengunduh model AI TinyCLIP (hanya sekali, tersimpan di cache)...',
+        });
+        return;
+      }
+
+      if (data.type === 'progress') {
+        updateAIStatus({
+          state: 'downloading',
+          progress: data.progress,
+          message: `Mengunduh model AI TinyCLIP (${data.progress}%)...`,
+        });
+        return;
+      }
+
+      if (data.type === 'status' && data.status === 'ready') {
+        updateAIStatus({
+          state: 'ready',
+          progress: 100,
+          message: 'Model AI Vision siap digunakan',
+        });
+        return;
+      }
+
+      if (data.id && pendingRequests.has(data.id)) {
+        const { resolve, reject, timer } = pendingRequests.get(data.id);
+        clearTimeout(timer);
+        pendingRequests.delete(data.id);
+        if (data.ok) resolve(data.result ?? true);
+        else reject(new Error(data.error || 'Worker gagal memproses permintaan.'));
+      }
+    });
+
+    visionWorker.addEventListener('error', (err) => {
+      for (const [, pending] of pendingRequests) {
+        clearTimeout(pending.timer);
+        pending.reject(new Error(err?.message || 'Web Worker gagal dimuat.'));
+      }
+      pendingRequests.clear();
+      visionWorker = null;
+      updateAIStatus({
+        state: 'fallback',
+        progress: 0,
+        message: 'Mode offline aktif (Analisis Warna Canvas)',
+      });
+    });
+
+    return visionWorker;
+  } catch {
+    return null;
+  }
+}
+
+function sendWorkerMessage(payload, timeoutMs = 180000, transfer = []) {
+  const worker = getOrCreateWorker();
+  if (!worker) return Promise.reject(new Error('Web Worker tidak tersedia.'));
+
+  const id = ++workerReqSeq;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingRequests.delete(id);
+      reject(new Error('Waktu tunggu model AI habis.'));
+    }, timeoutMs);
+
+    pendingRequests.set(id, { resolve, reject, timer });
+    worker.postMessage({ ...payload, id }, transfer);
+  });
+}
+
+function extractRgbaFrame(img, maxDim = 256) {
+  const canvas = document.createElement('canvas');
+  const ratio = Math.min(maxDim / img.width, maxDim / img.height, 1);
+  const width = Math.max(1, Math.round(img.width * ratio));
+  const height = Math.max(1, Math.round(img.height * ratio));
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('Canvas 2D tidak tersedia.');
+  ctx.drawImage(img, 0, 0, width, height);
+  const imageData = ctx.getImageData(0, 0, width, height);
+  // Salin ke ArrayBuffer murni agar aman ditransfer ke Web Worker
+  const rgbaBuffer = imageData.data.buffer.slice(0);
+  return { rgbaBuffer, width, height, channels: 4 };
+}
 
 /**
- * Daftarkan adapter model AI kustom di masa depan.
- * @param {null | ((input: { imageElement: HTMLImageElement, file?: File, dataUrl: string }) => Promise<{ fruitKey: string, statusKey: string, confidence: number, modelName?: string }>)} adapter
+ * Muat model AI TinyCLIP terlebih dahulu (opsional, dipanggil dari tombol pengguna).
  */
+export async function preloadAIModel() {
+  if (aiStatus.state === 'ready') return true;
+  if (aiStatus.state === 'downloading') return true;
+
+  updateAIStatus({
+    state: 'downloading',
+    progress: 2,
+    message: 'Menyiapkan model AI TinyCLIP (LAION-400M)...',
+  });
+
+  try {
+    await sendWorkerMessage({ type: 'preload' }, 180000);
+    updateAIStatus({
+      state: 'ready',
+      progress: 100,
+      message: 'Model AI Vision siap digunakan',
+    });
+    return true;
+  } catch {
+    updateAIStatus({
+      state: 'fallback',
+      progress: 0,
+      message: 'Model AI belum dapat diunduh — memakai mode Analisis Warna Canvas',
+    });
+    return false;
+  }
+}
+
+// Adapter model AI eksternal opsional (Teachable Machine / TensorFlow.js / Roboflow)
+let customModelAdapter = null;
+
 export function registerCustomModel(adapter) {
   customModelAdapter = typeof adapter === 'function' ? adapter : null;
 }
 
+// ---------- Analisis Warna & Kecerahan Canvas (HSV) ----------
 function rgbToHsv(r, g, b) {
   const rn = r / 255;
   const gn = g / 255;
@@ -183,8 +347,7 @@ function rgbToHsv(r, g, b) {
   }
 
   const s = max === 0 ? 0 : delta / max;
-  const v = max;
-  return { h, s, v };
+  return { h, s, v: max };
 }
 
 function rgbToHex(r, g, b) {
@@ -202,19 +365,19 @@ function loadImageElement(src) {
   });
 }
 
-function createCompactThumbnail(img, size = 200) {
+function createNormalizedDataUrl(img, maxDim = 512, quality = 0.88) {
   const canvas = document.createElement('canvas');
-  const ratio = Math.min(size / img.width, size / img.height, 1);
+  const ratio = Math.min(maxDim / img.width, maxDim / img.height, 1);
   canvas.width = Math.max(1, Math.round(img.width * ratio));
   canvas.height = Math.max(1, Math.round(img.height * ratio));
   const ctx = canvas.getContext('2d');
   if (!ctx) return '';
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', 0.78);
+  return canvas.toDataURL('image/jpeg', quality);
 }
 
 /**
- * Ekstraksi fitur warna HSV dari objek buah pada elemen gambar menggunakan Canvas.
+ * Ekstraksi fitur warna HSV yang telah dikalibrasi (membedakan kuning-hijau mentah vs kuning pisang matang).
  */
 export function analyzeImageFeatures(img) {
   const size = 96;
@@ -229,11 +392,11 @@ export function analyzeImageFeatures(img) {
       redPct: 40,
       darkPct: 15,
       palePct: 0,
+      brightRedPct: 0,
       avgSaturation: 0.55,
       avgBrightness: 0.62,
-      dominantHex: '#047857',
+      dominantHex: '#be185d',
       pixelSampled: 0,
-      aspectRatio: img.width / Math.max(1, img.height),
     };
   }
 
@@ -244,6 +407,7 @@ export function analyzeImageFeatures(img) {
   let greenCount = 0;
   let yellowCount = 0;
   let redCount = 0;
+  let brightRedCount = 0;
   let darkBrownCount = 0;
   let paleCount = 0;
 
@@ -253,21 +417,16 @@ export function analyzeImageFeatures(img) {
   let sumS = 0;
   let sumV = 0;
 
-  // Abaikan tepi sangat putih/abu-abu terang yang kemungkinan background studio
   for (let i = 0; i < data.length; i += 4) {
-    const a = data[i + 3];
-    if (a < 180) continue;
+    if (data[i + 3] < 180) continue;
 
     const r = data[i];
     const g = data[i + 1];
     const b = data[i + 2];
     const { h, s, v } = rgbToHsv(r, g, b);
 
-    // Filter background netral terang (#F0F0F0 - #FFFFFF)
-    const isLightBackground = v > 0.84 && s < 0.14;
-    // Filter bayangan studio yang sangat tipis dan tidak jenuh
-    const isNeutralShadow = v > 0.66 && s < 0.08;
-    if (isLightBackground || isNeutralShadow) continue;
+    // Abaikan background studio putih/netral terang & bayangan abu tipis
+    if ((v > 0.84 && s < 0.14) || (v > 0.66 && s < 0.08)) continue;
 
     fruitPixels += 1;
     sumR += r;
@@ -276,27 +435,26 @@ export function analyzeImageFeatures(img) {
     sumS += s;
     sumV += v;
 
-    // Klasifikasi warna buah
     if (v < 0.36 || (v < 0.5 && s < 0.48 && h >= 10 && h <= 52)) {
-      // Cokelat gelap / hitam / memar busuk
       darkBrownCount += 1;
-    } else if ((h <= 24 || h >= 330) && s > 0.28) {
+    } else if ((h <= 22 || h >= 335) && s > 0.28) {
       redCount += 1;
-    } else if (h >= 34 && h < 66 && s > 0.28 && v > 0.42) {
+      if (s > 0.45 && v > 0.48) brightRedCount += 1;
+    } else if (h >= 34 && h < 53 && s > 0.3 && v > 0.48) {
+      // Kuning hangat khas pisang matang (tidak tercampur hijau-kuning pucat mentah!)
       yellowCount += 1;
-    } else if (h >= 66 && h <= 165 && s > 0.18) {
+    } else if (h >= 53 && h <= 165 && s > 0.18) {
+      // Hijau & kuning-hijau khas pisang/tomat/stroberi belum matang
       greenCount += 1;
     } else if (s < 0.26 && v >= 0.45 && v <= 0.84) {
-      // Permukaan pucat stroberi belum matang atau abu-abu jamur kusam
       paleCount += 1;
-    } else if (h > 24 && h < 34 && s > 0.3) {
-      // Oranye-merah: condong ke merah atau cokelat tergantung kecerahan
+    } else if (h > 22 && h < 34 && s > 0.3) {
       if (v < 0.56) darkBrownCount += 1;
       else redCount += 1;
+    } else if (v < 0.48) {
+      darkBrownCount += 1;
     } else {
-      // Piksel sisa dikelompokkan berdasarkan kecerahan
-      if (v < 0.48) darkBrownCount += 1;
-      else yellowCount += 1;
+      greenCount += 1;
     }
   }
 
@@ -304,10 +462,10 @@ export function analyzeImageFeatures(img) {
   const rawGreen = (greenCount / total) * 100;
   const rawYellow = (yellowCount / total) * 100;
   const rawRed = (redCount / total) * 100;
+  const rawBrightRed = (brightRedCount / total) * 100;
   const rawDark = (darkBrownCount / total) * 100;
   const rawPale = (paleCount / total) * 100;
 
-  // Normalisasi 4 metrik utama menjadi 100% agar mudah divisualisasikan
   const sumFour = Math.max(rawGreen + rawYellow + rawRed + rawDark + rawPale, 1);
   const greenPct = Math.round(((rawGreen + rawPale * 0.45) / sumFour) * 100);
   const yellowPct = Math.round((rawYellow / sumFour) * 100);
@@ -320,6 +478,7 @@ export function analyzeImageFeatures(img) {
     redPct,
     darkPct,
     palePct: Math.round(rawPale),
+    brightRedPct: Math.round(rawBrightRed),
     rawGreenPct: rawGreen,
     rawYellowPct: rawYellow,
     rawRedPct: rawRed,
@@ -328,113 +487,98 @@ export function analyzeImageFeatures(img) {
     avgBrightness: Number((sumV / total).toFixed(2)),
     dominantHex: rgbToHex(sumR / total, sumG / total, sumB / total),
     pixelSampled: fruitPixels,
-    aspectRatio: img.width / Math.max(1, img.height),
   };
 }
 
 /**
- * Klasifikasi buah & status kematangan berbasis fitur warna HSV.
+ * Klasifikasi Canvas-HSV lama (tidak digunakan karena warna saja tidak cukup untuk deteksi).
  */
-function classifyFromFeatures(features, hintText = '') {
-  const { rawGreenPct, rawYellowPct, rawRedPct, rawDarkPct, palePct, avgSaturation, avgBrightness } =
-    features;
+function classifyFallbackFromFeatures(features, hintText = '') {
+  const { rawGreenPct, rawYellowPct, rawRedPct, rawDarkPct, avgBrightness } = features;
   const lowerHint = hintText.toLowerCase();
 
-  // Petunjuk opsional dari nama file jika pengguna mengunggah file bernama pisang/stroberi/tomat
   let fruitKey = null;
   if (/pisang|banana/.test(lowerHint)) fruitKey = 'pisang';
   else if (/stroberi|strawberry/.test(lowerHint)) fruitKey = 'stroberi';
   else if (/tomat|tomato/.test(lowerHint)) fruitKey = 'tomat';
 
-  // Tentukan jenis buah dari distribusi warna jika tidak ada petunjuk nama file
   if (!fruitKey) {
-    if (rawYellowPct > rawRedPct * 1.15 && rawYellowPct >= 14) {
-      fruitKey = 'pisang';
-    } else if (rawRedPct >= 18) {
-      // Stroberi cenderung memiliki proporsi bintik/pucat atau saturasi sedikit berbeda
-      fruitKey = palePct > 8 ? 'stroberi' : 'tomat';
-    } else if (rawGreenPct >= 26) {
-      if (palePct > 12) fruitKey = 'stroberi';
-      else if (rawYellowPct > 12) fruitKey = 'pisang';
-      else fruitKey = 'tomat';
-    } else {
-      // Warna gelap/cokelat dominan: pilih berdasarkan sisa pigmen
-      if (rawYellowPct >= rawRedPct) fruitKey = 'pisang';
-      else fruitKey = rawRedPct > 12 ? 'tomat' : 'stroberi';
-    }
+    // Hindari menyamakan cokelat gelap pisang busuk dengan warna merah stroberi/tomat
+    if (rawDarkPct >= 28 && rawRedPct < 20) fruitKey = 'pisang';
+    else if (rawYellowPct >= 22 && rawYellowPct > rawRedPct * 1.2) fruitKey = 'pisang';
+    else if (rawRedPct >= 18) fruitKey = features.palePct > 10 ? 'stroberi' : 'tomat';
+    else if (rawGreenPct >= 30) fruitKey = rawYellowPct > 12 ? 'pisang' : 'tomat';
+    else fruitKey = rawYellowPct >= rawRedPct ? 'pisang' : 'stroberi';
   }
 
-  // Tentukan status kematangan dari fitur warna
   let statusKey = 'matang';
-  let confidence = 84;
-
-  if (rawDarkPct >= 34 || (rawDarkPct >= 24 && avgBrightness < 0.44)) {
+  if (rawDarkPct >= 28 || (rawDarkPct >= 22 && avgBrightness < 0.45)) {
     statusKey = 'busuk';
-    confidence = Math.min(97, Math.round(79 + rawDarkPct * 0.35 + (1 - avgSaturation) * 10));
-  } else if (fruitKey === 'pisang') {
-    if (rawGreenPct >= 36 && rawGreenPct > rawYellowPct * 1.1) {
-      statusKey = 'belum_matang';
-      confidence = Math.min(97, Math.round(80 + rawGreenPct * 0.28));
-    } else if (rawDarkPct >= 26) {
-      statusKey = 'busuk';
-      confidence = Math.min(96, Math.round(78 + rawDarkPct * 0.36));
-    } else {
-      statusKey = 'matang';
-      confidence = Math.min(98, Math.round(82 + Math.max(rawYellowPct, 18) * 0.26));
-    }
-  } else {
-    // Stroberi & Tomat: hijau/pucat = belum matang, merah cerah = matang, gelap/memar = busuk
-    if (rawGreenPct + palePct * 0.6 >= 38 && rawRedPct < 30) {
-      statusKey = 'belum_matang';
-      confidence = Math.min(96, Math.round(78 + (rawGreenPct + palePct * 0.5) * 0.25));
-    } else if (rawDarkPct >= 25 && rawRedPct < 45) {
-      statusKey = 'busuk';
-      confidence = Math.min(96, Math.round(78 + rawDarkPct * 0.36));
-    } else {
-      statusKey = 'matang';
-      confidence = Math.min(98, Math.round(82 + Math.max(rawRedPct, 20) * 0.24));
-    }
-  }
-
-  // Fallback nama file eksplisit hanya bila tersedia di demo/uji coba
-  if (/belum|unripe|mentah|hijau|green/.test(lowerHint) && statusKey !== 'busuk') {
+  } else if (rawGreenPct >= 36 && rawGreenPct > rawYellowPct) {
     statusKey = 'belum_matang';
-  } else if (/busuk|rotten|rusak|basi/.test(lowerHint)) {
-    statusKey = 'busuk';
+  } else {
+    statusKey = 'matang';
   }
 
   return {
     fruitKey,
     statusKey,
-    confidence: Math.max(76, Math.min(98, confidence)),
+    confidence: Math.max(68, Math.min(89, Math.round(70 + Math.max(rawDarkPct, rawGreenPct, rawYellowPct, rawRedPct) * 0.2))),
   };
 }
 
-function delay(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * Kalibrasi keamanan kerusakan permukaan untuk menjaga akurasi bila model AI
+ * ragu antara matang vs busuk pada buah yang sangat gelap/memar.
+ */
+function calibrateRipenessWithSurface(aiResult, features) {
+  let { statusKey, statusScore, ripenessScores = [] } = aiResult;
+  const rottenEntry = ripenessScores.find((r) => r.key === 'busuk');
+  const rottenProb = rottenEntry?.score || 0;
+
+  // Pengaman keselamatan (terutama untuk teman tunanetra):
+  // Jika prediksi "matang" masih ragu (< 62%) dan sinyal "busuk" cukup terlihat (>= 18%)
+  // serta piksel buah jelas gelap/memar (darkPct >= 25% & avgBrightness <= 0.46),
+  // tandai sebagai Busuk agar tidak salah dianggap aman dikonsumsi.
+  if (
+    statusKey === 'matang' &&
+    statusScore < 0.62 &&
+    rottenProb >= 0.18 &&
+    features.rawDarkPct >= 25 &&
+    features.avgBrightness <= 0.46
+  ) {
+    const adjustedConf = Math.round(
+      Math.min(92, Math.max(76, 68 + features.rawDarkPct * 0.4 + rottenProb * 25))
+    );
+    return {
+      statusKey: 'busuk',
+      confidence: adjustedConf,
+      calibrated: true,
+    };
+  }
+
+  // Konversi skor AI mentah ke rentang kepercayaan yang jujur dan mudah dibaca
+  const fruitConf = aiResult.fruitScore || 0.85;
+  const combined = statusScore * 0.7 + fruitConf * 0.3;
+  return {
+    statusKey,
+    confidence: Math.max(62, Math.min(98, Math.round(combined * 100))),
+    calibrated: false,
+  };
 }
 
 /**
- * Fungsi utama pendeteksi buah untuk kamera, unggah foto, maupun demo interaktif.
- *
- * @param {string | File | Blob} input - URL gambar, Data URL, File, atau Blob
- * @param {object} options
- * @param {'camera' | 'upload' | 'demo'} [options.source]
- * @param {string} [options.fileName]
- * @param {{ fruitKey: string, statusKey: string }} [options.demoHint]
- * @param {number} [options.scanDurationMs] - Durasi animasi pemindaian agar halus & terukur
+ * Fungsi utama deteksi buah (kamera, unggahan foto, dan demo interaktif).
  */
 export async function detectFruit(input, options = {}) {
   const {
     source = 'upload',
     fileName = '',
-    demoHint = null,
-    scanDurationMs = 1150,
+    onProgressMessage,
+    skipAI = false,
   } = options;
 
-  const startedAt = Date.now();
   let imageDataUrl = '';
-
   if (typeof input === 'string') {
     imageDataUrl = input;
   } else if (input instanceof Blob) {
@@ -450,68 +594,178 @@ export async function detectFruit(input, options = {}) {
 
   const img = await loadImageElement(imageDataUrl);
   const features = analyzeImageFeatures(img);
+  const inferenceDataUrl = createNormalizedDataUrl(img, 512, 0.9) || imageDataUrl;
+  const thumbnailDataUrl =
+    source === 'demo' ? imageDataUrl : createNormalizedDataUrl(img, 200, 0.78) || imageDataUrl;
 
-  let fruitKey;
-  let statusKey;
-  let confidence;
-  let modelUsed = 'FruitCheck Canvas-HSV v1';
-
-  if (customModelAdapter && !demoHint) {
+  // 1) Custom adapter bila pengguna mengintegrasikan Roboflow / Teachable Machine / API eksternal
+  if (customModelAdapter) {
+    onProgressMessage?.('Menjalankan model AI kustom...');
     const customPred = await customModelAdapter({
       imageElement: img,
       file: input instanceof File ? input : undefined,
-      dataUrl: imageDataUrl,
+      dataUrl: inferenceDataUrl,
     });
-    fruitKey = FRUIT_CATALOG[customPred.fruitKey] ? customPred.fruitKey : 'pisang';
-    statusKey = RIPENESS_CATALOG[customPred.statusKey] ? customPred.statusKey : 'matang';
-    confidence = Math.max(50, Math.min(99, Math.round(customPred.confidence)));
-    modelUsed = customPred.modelName || 'Custom AI Model';
-  } else if (demoHint && FRUIT_CATALOG[demoHint.fruitKey] && RIPENESS_CATALOG[demoHint.statusKey]) {
-    // Demo tetap menjalankan analisis piksel nyata untuk metrik warna & skor keyakinan dinamis
-    fruitKey = demoHint.fruitKey;
-    statusKey = demoHint.statusKey;
-    const strength =
-      statusKey === 'busuk'
-        ? Math.max(features.darkPct, 28)
-        : statusKey === 'belum_matang'
-          ? Math.max(features.greenPct + features.palePct * 0.4, 32)
-          : Math.max(fruitKey === 'pisang' ? features.yellowPct : features.redPct, 35);
-    confidence = Math.max(91, Math.min(98, Math.round(88 + strength * 0.14)));
-    modelUsed = 'FruitCheck Canvas-HSV v1 (Demo)';
-  } else {
-    const prediction = classifyFromFeatures(features, fileName);
-    fruitKey = prediction.fruitKey;
-    statusKey = prediction.statusKey;
-    confidence = prediction.confidence;
+    const fruit = FRUIT_CATALOG[customPred.fruitKey] || FRUIT_CATALOG.pisang;
+    const ripeness = RIPENESS_CATALOG[customPred.statusKey] || RIPENESS_CATALOG.matang;
+    return {
+      id: `scan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      supported: true,
+      fruitKey: fruit.key,
+      fruitName: fruit.name,
+      statusKey: ripeness.key,
+      statusLabel: ripeness.label,
+      confidence: Math.max(50, Math.min(99, Math.round(customPred.confidence))),
+      recommendation: ripeness.recommendation,
+      detailNote: ripeness.detailNote,
+      storageTip: ripeness.storageTip,
+      voiceText: buildVoiceMessage(fruit.name, ripeness.key),
+      colorMetrics: features,
+      aiScores: null,
+      imageDataUrl,
+      thumbnailDataUrl,
+      timestamp: new Date().toISOString(),
+      source,
+      modelUsed: customPred.modelName || 'Model AI Kustom',
+    };
   }
 
-  // Pastikan animasi pemindaian terlihat mulus tanpa terlalu lambat
-  const elapsed = Date.now() - startedAt;
-  if (elapsed < scanDurationMs) {
-    await delay(scanDurationMs - elapsed);
+  // 2) Model AI Vision Nyata: TinyCLIP-ViT-40M di Web Worker (dipakai untuk SEMUA foto: kamera, unggah, & demo!)
+  if (!skipAI && typeof Worker !== 'undefined') {
+    try {
+      onProgressMessage?.(
+        aiStatus.state === 'ready'
+          ? 'Menganalisis objek & kematangan dengan AI TinyCLIP...'
+          : 'Memuat model AI TinyCLIP (sekali unduh, tersimpan di browser)...'
+      );
+
+      if (aiStatus.state !== 'ready') {
+        updateAIStatus({
+          state: 'downloading',
+          progress: Math.max(aiStatus.progress, 2),
+          message: 'Menyiapkan model AI TinyCLIP (LAION-400M)...',
+        });
+      }
+
+      const frame = extractRgbaFrame(img, 256);
+      const aiResult = await sendWorkerMessage(
+        {
+          type: 'classify',
+          rgbaBuffer: frame.rgbaBuffer,
+          width: frame.width,
+          height: frame.height,
+          channels: frame.channels,
+        },
+        180000,
+        [frame.rgbaBuffer]
+      );
+
+      updateAIStatus({
+        state: 'ready',
+        progress: 100,
+        message: 'Model AI Vision siap digunakan',
+      });
+
+      // Objek di luar Pisang / Stroberi / Tomat
+      if (!aiResult.supported) {
+        const uncertain = Boolean(aiResult.uncertain);
+        const reasonText = uncertain
+          ? 'Hasil model belum cukup meyakinkan untuk menentukan jenis buah atau kematangannya.'
+          : 'Model AI Vision mendeteksi objek pada foto ini kemungkinan bukan Pisang, Stroberi, maupun Tomat.';
+        return {
+          id: `scan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          supported: false,
+          fruitKey: 'other',
+          fruitName: 'Objek Tidak Dikenali',
+          statusKey: 'unsupported',
+          statusLabel: uncertain ? 'Perlu Foto Ulang' : 'Di Luar Dukungan',
+          confidence: uncertain ? 0 : Math.round((aiResult.fruitScore || 0.6) * 100),
+          recommendation: 'Ambil foto ulang dengan satu buah memenuhi bingkai, fokus tajam, dan pencahayaan merata.',
+          detailNote: `${reasonText} Jangan gunakan hasil ini untuk memutuskan apakah buah aman dikonsumsi.`,
+          storageTip: 'Tip: dekatkan kamera ke buah dan hindari latar belakang yang terlalu ramai.',
+          voiceText: uncertain
+            ? 'Hasil deteksi belum meyakinkan. Silakan ambil foto ulang dengan satu buah terlihat jelas dan pencahayaan cukup.'
+            : buildVoiceMessage('', 'unsupported'),
+          colorMetrics: features,
+          aiScores: {
+            fruitScores: aiResult.fruitScores || [],
+            ripenessScores: [],
+            calibrated: false,
+          },
+          imageDataUrl,
+          thumbnailDataUrl,
+          timestamp: new Date().toISOString(),
+          source,
+          modelUsed: AI_MODEL_NAME,
+        };
+      }
+
+      const calibrated = calibrateRipenessWithSurface(aiResult, features);
+      const fruit = FRUIT_CATALOG[aiResult.fruitKey] || FRUIT_CATALOG.pisang;
+      const ripeness = RIPENESS_CATALOG[calibrated.statusKey] || RIPENESS_CATALOG.matang;
+
+      return {
+        id: `scan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        supported: true,
+        fruitKey: fruit.key,
+        fruitName: fruit.name,
+        statusKey: ripeness.key,
+        statusLabel: ripeness.label,
+        confidence: calibrated.confidence,
+        recommendation: ripeness.recommendation,
+        detailNote: calibrated.calibrated
+          ? `${ripeness.detailNote} (Dikonfirmasi dari tingkat penggelapan permukaan ${features.rawDarkPct.toFixed(0)}%.)`
+          : ripeness.detailNote,
+        storageTip: ripeness.storageTip,
+        voiceText: buildVoiceMessage(fruit.name, ripeness.key),
+        colorMetrics: features,
+        aiScores: {
+          fruitScores: aiResult.fruitScores || [],
+          ripenessScores: aiResult.ripenessScores || [],
+          calibrated: calibrated.calibrated,
+        },
+        imageDataUrl,
+        thumbnailDataUrl,
+        timestamp: new Date().toISOString(),
+        source,
+        modelUsed: calibrated.calibrated
+          ? `${AI_MODEL_NAME} + Kalibrasi Permukaan`
+          : AI_MODEL_NAME,
+      };
+    } catch (err) {
+      const errMsg = err?.message || String(err);
+      console.warn('[FruitCheck AI] Worker TinyCLIP gagal; hasil akan ditahan:', errMsg);
+      updateAIStatus({
+        state: 'fallback',
+        progress: 0,
+        lastError: errMsg,
+        message: `AI Vision gagal (${errMsg.slice(0, 70)}) — hasil akan ditahan`,
+      });
+    }
   }
 
-  const fruit = FRUIT_CATALOG[fruitKey];
-  const ripeness = RIPENESS_CATALOG[statusKey];
-  const thumbnailDataUrl =
-    source === 'demo' ? imageDataUrl : createCompactThumbnail(img, 200) || imageDataUrl;
+  // HSV-only classification cannot identify the fruit reliably: background colors,
+  // lighting, and bruises overlap. Abstain rather than label a guess as a result.
+  onProgressMessage?.('Model AI tidak tersedia; hasil ditahan agar tidak memberi tebakan yang menyesatkan.');
 
   return {
     id: `scan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    fruitKey: fruit.key,
-    fruitName: fruit.name,
-    statusKey: ripeness.key,
-    statusLabel: ripeness.label,
-    confidence,
-    recommendation: ripeness.recommendation,
-    detailNote: ripeness.detailNote,
-    storageTip: ripeness.storageTip,
-    voiceText: buildVoiceMessage(fruit.name, ripeness.key),
+    supported: false,
+    fruitKey: 'other',
+    fruitName: 'Belum Dapat Dipastikan',
+    statusKey: 'unsupported',
+    statusLabel: 'Perlu Foto Ulang',
+    confidence: 0,
+    recommendation: 'Pastikan koneksi internet aktif agar model AI tersedia, lalu pindai ulang foto yang jelas.',
+    detailNote: 'Analisis warna saja tidak cukup untuk memastikan jenis dan kematangan buah. Hasil tidak diberikan agar tebakan tidak dianggap sebagai deteksi.',
+    storageTip: 'Jangan gunakan hasil yang belum terkonfirmasi untuk menilai keamanan konsumsi.',
+    voiceText: 'Model AI belum tersedia dan hasil belum dapat dipastikan. Periksa koneksi internet, lalu pindai ulang.',
     colorMetrics: features,
+    aiScores: null,
     imageDataUrl,
     thumbnailDataUrl,
     timestamp: new Date().toISOString(),
     source,
-    modelUsed,
+    modelUsed: 'Tidak ada — hasil ditahan',
   };
 }

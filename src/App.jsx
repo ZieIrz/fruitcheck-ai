@@ -6,7 +6,7 @@ import DemoGallery from './components/DemoGallery';
 import ResultPanel from './components/ResultPanel';
 import HistorySection from './components/HistorySection';
 import GuideSection from './components/GuideSection';
-import { detectFruit } from './services/fruitDetector';
+import { detectFruit, getAIStatus, preloadAIModel, subscribeAIStatus } from './services/fruitDetector';
 import {
   initSpeechVoices,
   isSpeechSupported,
@@ -55,6 +55,9 @@ export default function App() {
   const [activeDemoId, setActiveDemoId] = useState(null);
   const [result, setResult] = useState(null);
   const [history, setHistory] = useState(() => loadHistory());
+  const [aiStatus, setAiStatus] = useState(() => getAIStatus());
+
+  useEffect(() => subscribeAIStatus(setAiStatus), []);
 
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -255,10 +258,15 @@ export default function App() {
       speakText('Sedang menganalisis foto buah, mohon tunggu sebentar.');
 
       try {
-        const detection = await detectFruit(input, options);
+        const detection = await detectFruit(input, {
+          ...options,
+          onProgressMessage: (msg) => setScanMessage(msg),
+        });
         setResult(detection);
-        const updatedHistory = saveHistoryItem(detection);
-        setHistory(updatedHistory);
+        if (detection.supported !== false) {
+          const updatedHistory = saveHistoryItem(detection);
+          setHistory(updatedHistory);
+        }
         triggerHaptic([60, 40, 90]);
 
         document.title = `${detection.fruitName} — ${detection.statusLabel} | FruitCheck AI`;
@@ -323,15 +331,17 @@ export default function App() {
       runDetection(sample.imageUrl, {
         source: 'demo',
         fileName: sample.title,
-        demoHint: {
-          fruitKey: sample.fruitKey,
-          statusKey: sample.statusKey,
-        },
-        scanDurationMs: 1050,
       });
     },
     [runDetection]
   );
+
+  const handlePreloadAI = useCallback(() => {
+    speakText('Sedang memuat model AI vision TinyCLIP agar deteksi lebih akurat.');
+    preloadAIModel().then((ok) => {
+      if (ok) speakText('Model AI sudah siap digunakan.');
+    });
+  }, [speakText]);
 
   const handleToggleAutoVoice = useCallback(() => {
     setAutoVoice((prev) => {
@@ -479,6 +489,8 @@ export default function App() {
           scanMessage={scanMessage}
           fileInputRef={fileInputRef}
           onTriggerUpload={triggerUpload}
+          aiStatus={aiStatus}
+          onPreloadAI={handlePreloadAI}
         />
 
         <ResultPanel

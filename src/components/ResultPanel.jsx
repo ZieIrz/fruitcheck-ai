@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   AlertTriangle,
+  HelpCircle,
   Volume2,
   Square,
   RotateCcw,
@@ -14,7 +15,24 @@ import {
 import FruitIcon from './FruitBadgeIcon';
 import Waveform from './Waveform';
 
+const RIPENESS_LABELS = {
+  belum_matang: { label: 'Belum Matang', bar: '#d97706' },
+  matang: { label: 'Matang', bar: '#059669' },
+  busuk: { label: 'Busuk', bar: '#dc2626' },
+};
+
 function getStatusTheme(statusKey) {
+  if (statusKey === 'unsupported') {
+    return {
+      bg: 'var(--bg-subtle)',
+      border: 'var(--border-strong)',
+      fg: 'var(--text-primary)',
+      badgeBg: 'var(--accent-primary)',
+      badgeText: 'var(--accent-primary-fg)',
+      icon: HelpCircle,
+      waveColor: 'bg-pink-600',
+    };
+  }
   if (statusKey === 'belum_matang') {
     return {
       bg: 'var(--status-unripe-bg)',
@@ -225,11 +243,15 @@ export default function ResultPanel({
                             border: `2px solid ${theme.border}`,
                           }}
                         >
-                          <FruitIcon fruitKey={result.fruitKey} className="h-8 w-8" />
+                          {result.statusKey === 'unsupported' ? (
+                            <HelpCircle className="h-8 w-8" aria-hidden="true" />
+                          ) : (
+                            <FruitIcon fruitKey={result.fruitKey} className="h-8 w-8" />
+                          )}
                         </span>
                         <div>
                           <p className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                            Jenis Buah Terdeteksi
+                            {result.statusKey === 'unsupported' ? 'Status Deteksi' : 'Jenis Buah Terdeteksi'}
                           </p>
                           <h3
                             className="text-3xl font-extrabold tracking-tight sm:text-4xl"
@@ -262,6 +284,44 @@ export default function ResultPanel({
                           Tips: {result.storageTip}
                         </p>
                       </div>
+
+                      {/* Real AI Ripeness Scores (when TinyCLIP Vision ran) */}
+                      {result.aiScores?.ripenessScores?.length > 0 && (
+                        <div className="bento-subtle mt-4 p-4">
+                          <p
+                            className="mb-2.5 text-xs font-extrabold uppercase tracking-wider"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            Skor Probabilitas Model AI (Kematangan)
+                          </p>
+                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                            {result.aiScores.ripenessScores.map((entry) => {
+                              const meta = RIPENESS_LABELS[entry.key] || {
+                                label: entry.key,
+                                bar: '#be185d',
+                              };
+                              const pct = Math.round(entry.score * 100);
+                              return (
+                                <div key={entry.key}>
+                                  <div
+                                    className="flex items-center justify-between text-xs font-bold"
+                                    style={{ color: 'var(--text-secondary)' }}
+                                  >
+                                    <span>{meta.label}</span>
+                                    <span>{pct}%</span>
+                                  </div>
+                                  <div className="mt-1 h-2 overflow-hidden rounded-full bg-black/10">
+                                    <div
+                                      className="h-full rounded-full transition-all duration-500"
+                                      style={{ width: `${pct}%`, backgroundColor: meta.bar }}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
 
                       {/* Canvas color breakdown */}
                       {metrics && (

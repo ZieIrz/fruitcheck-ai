@@ -8,6 +8,9 @@ import {
   AlertCircle,
   Image as ImageIcon,
   ScanLine,
+  Cpu,
+  CheckCircle2,
+  Download,
 } from 'lucide-react';
 
 export default function ScannerWorkspace({
@@ -25,6 +28,8 @@ export default function ScannerWorkspace({
   scanMessage,
   fileInputRef,
   onTriggerUpload,
+  aiStatus,
+  onPreloadAI,
 }) {
   const [isDragging, setIsDragging] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -91,6 +96,59 @@ export default function ScannerWorkspace({
           </p>
         </div>
       </div>
+
+      {/* Real AI Vision Model Status Strip */}
+      {aiStatus && (
+        <div className="bento-subtle mb-5 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <span
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+              style={{
+                backgroundColor:
+                  aiStatus.state === 'ready' ? 'var(--status-ripe-bg)' : 'var(--accent-soft-bg)',
+                color:
+                  aiStatus.state === 'ready' ? 'var(--status-ripe-fg)' : 'var(--accent-soft-fg)',
+              }}
+            >
+              {aiStatus.state === 'ready' ? (
+                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+              ) : (
+                <Cpu className="h-5 w-5" aria-hidden="true" />
+              )}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-extrabold" style={{ color: 'var(--text-primary)' }}>
+                Mesin AI: {aiStatus.modelName}
+              </p>
+              <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                {aiStatus.message}
+              </p>
+              {aiStatus.state === 'downloading' && (
+                <div className="mt-2 h-2 w-full max-w-xs overflow-hidden rounded-full bg-black/10">
+                  <div
+                    className="h-full rounded-full transition-all duration-200"
+                    style={{
+                      width: `${Math.max(4, aiStatus.progress)}%`,
+                      backgroundColor: 'var(--accent-primary)',
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {aiStatus.state === 'idle' && (
+            <button
+              type="button"
+              onClick={onPreloadAI}
+              className="btn-secondary inline-flex min-h-[52px] shrink-0 cursor-pointer items-center justify-center gap-2 px-4 text-xs font-bold sm:text-sm"
+            >
+              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Muat Model AI (~82 MB)</span>
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-12">
         {/* Camera card */}

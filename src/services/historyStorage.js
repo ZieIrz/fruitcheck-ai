@@ -32,6 +32,7 @@ export function saveHistoryItem(result) {
     thumbnailDataUrl: result.thumbnailDataUrl || result.imageDataUrl,
     timestamp: result.timestamp,
     source: result.source,
+    modelUsed: result.modelUsed || '',
   };
 
   const next = [compactItem, ...existing.filter((item) => item.id !== compactItem.id)].slice(

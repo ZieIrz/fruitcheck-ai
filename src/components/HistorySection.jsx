@@ -127,6 +127,7 @@ export default function HistorySection({
                   </p>
                   <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                     {formatHistoryTime(item.timestamp)}
+                    {item.modelUsed ? ` · ${item.modelUsed.includes('TinyCLIP') ? 'AI TinyCLIP' : 'Canvas'}` : ''}
                   </p>
                 </div>
               </div>

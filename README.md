@@ -13,7 +13,7 @@ Aplikasi web modern, interaktif, dan ramah aksesibilitas untuk mendeteksi tingka
 - **Kamera Langsung & Drag & Drop:** Mendukung `getUserMedia` (prioritas kamera belakang di HP) serta unggah JPG/PNG/WEBP.
 - **Mode Uji Coba Cepat:** Dilengkapi 9 contoh gambar buah siap pakai tanpa perlu mengunggah foto.
 - **Riwayat Deteksi Lokal:** Tersimpan di `localStorage` lengkap dengan thumbnail, waktu, dan tombol dengar ulang.
-- **Arsitektur Modular:** Logika deteksi terpisah di `src/services/fruitDetector.js` dengan hook `registerCustomModel()` untuk integrasi mudah ke TensorFlow.js, Teachable Machine, atau Vision API.
+- **Deteksi visual dengan penolakan hasil ragu:** Menggunakan model **TinyCLIP-ViT-40M ONNX** (`@huggingface/transformers`, dipra-latih pada data web LAION-400M) di dalam Web Worker. Model memeriksa jenis buah dan statusnya, lalu meminta foto ulang jika skor antar-kelas terlalu berdekatan. Saat model tidak tersedia, aplikasi tidak menebak dari warna saja. Skor model bukan jaminan keamanan konsumsi. Hook `registerCustomModel()` tersedia untuk integrasi model eksternal.
 
 ## Menjalankan Secara Lokal
 ```bash
