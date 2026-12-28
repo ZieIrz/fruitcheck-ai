@@ -149,6 +149,86 @@ function aggregateByKey(results, promptDefs) {
     .sort((a, b) => b.score - a.score);
 }
 
+function detectTomatoSurfaceDamage(rgba, width, height) {
+  const size = width * height;
+  const surface = new Uint8Array(size);
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  let surfaceCount = 0;
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      const r = rgba[i] / 255;
+      const g = rgba[i + 1] / 255;
+      const b = rgba[i + 2] / 255;
+      const hi = Math.max(r, g, b);
+      const lo = Math.min(r, g, b);
+      const delta = hi - lo;
+      let hue = 0;
+      if (delta) {
+        if (hi === r) hue = ((g - b) / delta) % 6;
+        else if (hi === g) hue = (b - r) / delta + 2;
+        else hue = (r - g) / delta + 4;
+        hue = (hue * 60 + 360) % 360;
+      }
+      const saturation = hi === 0 ? 0 : delta / hi;
+      const value = hi;
+      const tomatoSkinHue = hue <= 55 || hue >= 330;
+      if (!tomatoSkinHue || saturation < 0.2 || value < 0.12) continue;
+      surface[y * width + x] = 1;
+      surfaceCount += 1;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  }
+
+  if (surfaceCount < 100 || maxX < minX || maxY < minY) {
+    return { detected: false, whiteRatio: 0, darkRatio: 0 };
+  }
+
+  let whiteNearSkin = 0;
+  let darkNearSkin = 0;
+  const radius = 4;
+  for (let y = minY; y <= maxY; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      const i = (y * width + x) * 4;
+      const r = rgba[i] / 255;
+      const g = rgba[i + 1] / 255;
+      const b = rgba[i + 2] / 255;
+      const hi = Math.max(r, g, b);
+      const lo = Math.min(r, g, b);
+      const saturation = hi === 0 ? 0 : (hi - lo) / hi;
+      let nearbySkin = 0;
+      for (let dy = -radius; dy <= radius && nearbySkin < 3; dy += 1) {
+        for (let dx = -radius; dx <= radius; dx += 1) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx >= minX && nx <= maxX && ny >= minY && ny <= maxY && surface[ny * width + nx]) {
+            nearbySkin += 1;
+            if (nearbySkin >= 3) break;
+          }
+        }
+      }
+      if (nearbySkin < 3) continue;
+      if (hi > 0.72 && saturation < 0.24) whiteNearSkin += 1;
+      if (hi < 0.16) darkNearSkin += 1;
+    }
+  }
+
+  const whiteRatio = whiteNearSkin / surfaceCount;
+  const darkRatio = darkNearSkin / surfaceCount;
+  return {
+    detected: (whiteNearSkin >= 36 && whiteRatio >= 0.025) || (darkNearSkin >= 48 && darkRatio >= 0.12),
+    whiteRatio,
+    darkRatio,
+  };
+}
+
 self.addEventListener('message', async (event) => {
   const { id, type, rgbaBuffer, width, height, channels = 4 } = event.data || {};
 
@@ -281,7 +361,9 @@ self.addEventListener('message', async (event) => {
       let tomatoDecayDetected = false;
       let tomatoDecayScore = 0;
       let tomatoDecayScores = null;
+      let tomatoPixelDamage = null;
       if (topFruit.key === 'tomat') {
+        tomatoPixelDamage = detectTomatoSurfaceDamage(image.data, width, height);
         const tomatoDecayLabels = TOMATO_DECAY_PROMPTS.map((prompt) => prompt.text);
         const tomatoDecayRaw = await clf(image, tomatoDecayLabels);
         const verifierTomatoDecayRaw = verifier ? await verifier(image, tomatoDecayLabels) : null;
@@ -296,7 +378,7 @@ self.addEventListener('message', async (event) => {
         const tinyDecaySignal = Boolean(tinyRotten && tinyRotten.score >= (tinyHealthy?.score || 0));
         const clipDecaySignal = Boolean(clipRotten && clipRotten.score >= (clipHealthy?.score || 0));
         const tinyDecayMargin = (tinyRotten?.score || 0) - (tinyHealthy?.score || 0);
-        tomatoDecayDetected = Boolean(
+        tomatoDecayDetected = Boolean(tomatoPixelDamage.detected ||
           (tinyDecaySignal && (!verifier || clipDecaySignal || tinyDecayMargin >= 0.08)) ||
           (verifier && clipDecaySignal && tinyDecaySignal)
         );
@@ -307,10 +389,13 @@ self.addEventListener('message', async (event) => {
           tinyClip: tomatoDecayPrimary,
           clip: tomatoDecayVerifier,
           detected: tomatoDecayDetected,
+          pixelDamage: tomatoPixelDamage,
         };
       }
       const spoilageDetected = moldDetected || tomatoDecayDetected;
-      const spoilageScore = tomatoDecayDetected ? tomatoDecayScore : moldScore;
+      const spoilageScore = tomatoDecayDetected
+        ? Math.max(tomatoDecayScore, tomatoPixelDamage?.detected ? 0.55 : 0)
+        : moldScore;
 
       // Tahap 2: Klasifikasi kematangan & pembusukan (multi-prompt ensemble)
       const ripenessDefs = RIPENESS_PROMPTS[topFruit.key];
