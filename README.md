@@ -16,8 +16,22 @@ Aplikasi web modern, interaktif, dan ramah aksesibilitas untuk mendeteksi tingka
 - **Deteksi visual dengan model pembanding:** TinyCLIP-ViT-40M menjadi model utama; CLIP ViT-B/32 ONNX memberi bobot pembanding yang lebih kecil saat tersedia. TinyCLIP tetap berjalan sendiri bila CLIP gagal dimuat. Pemeriksaan prompt terpisah mencari jamur putih berbulu dan pola busuk tomat, lalu membandingkannya dengan contoh kulit tomat sehat. Model CLIP kedua memakai bobot ONNX berlisensi MIT. Unduhan pertamanya lebih besar dan disimpan di cache browser. Skor model bukan jaminan keamanan konsumsi. Hook `registerCustomModel()` tersedia untuk integrasi model eksternal.
 
 ## Menjalankan Secara Lokal
+
+Gemini berjalan lewat server Node lokal. Buat file `.env` dengan menyalin `.env.example`, lalu masukkan key dari Google AI Studio ke `GEMINI_API_KEY`. Jangan memasukkan key ke kode frontend atau meng-commit file `.env`.
+
+Jalankan dua terminal:
+
 ```bash
 npm install
+```
+
+```bash
+npm run api
+```
+
+Saat server Gemini tidak aktif atau key belum dipasang, aplikasi mencoba model lokal yang sudah ada.
+
+```bash
 npm run dev
 ```
 
@@ -26,6 +40,8 @@ Build produksi:
 npm run build
 npm run preview
 ```
+
+Untuk deployment, jalankan `server.js` pada backend Node yang dapat menyimpan secret environment `GEMINI_API_KEY`, lalu arahkan `/api` dari frontend ke backend tersebut. GitHub Pages tidak dapat menjalankan endpoint Node; menambahkan key ke variabel frontend Vite tetap akan mengeksposnya ke publik.
 
 ## Teknologi
 - React 19 + Vite 6

@@ -564,6 +564,75 @@ export async function detectFruit(input, options = {}) {
   const thumbnailDataUrl =
     source === 'demo' ? imageDataUrl : createNormalizedDataUrl(img, 200, 0.78) || imageDataUrl;
 
+  // Gemini is used only when the server confirms a key is configured. The
+  // browser sends the image to our own endpoint and never receives the key.
+  if (!skipAI) {
+    try {
+      const statusResponse = await fetch('/api/status', { signal: AbortSignal.timeout(2500) });
+      const serverStatus = statusResponse.ok ? await statusResponse.json() : null;
+      if (serverStatus?.geminiConfigured) {
+        onProgressMessage?.('Menganalisis foto dengan Gemini...');
+        const response = await fetch('/api/gemini/detect', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ imageDataUrl: inferenceDataUrl }),
+          signal: AbortSignal.timeout(50000),
+        });
+        const prediction = await response.json();
+        if (!response.ok) throw new Error(prediction.error || 'Gemini tidak dapat menganalisis foto.');
+
+        const supported = prediction.fruitKey !== 'other' && prediction.statusKey !== 'unsupported';
+        const fruit = FRUIT_CATALOG[prediction.fruitKey];
+        const ripeness = RIPENESS_CATALOG[prediction.statusKey];
+        if (supported && fruit && ripeness) {
+          updateAIStatus({ state: 'ready', progress: 100, modelName: `Gemini (${prediction.model || serverStatus.model})`, message: 'Gemini siap digunakan' });
+          return {
+            id: `scan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            supported: true,
+            fruitKey: fruit.key,
+            fruitName: fruit.name,
+            statusKey: ripeness.key,
+            statusLabel: ripeness.label,
+            confidence: prediction.confidence,
+            recommendation: ripeness.recommendation,
+            detailNote: prediction.reason || ripeness.detailNote,
+            storageTip: ripeness.storageTip,
+            voiceText: buildVoiceMessage(fruit.name, ripeness.key),
+            colorMetrics: features,
+            aiScores: null,
+            imageDataUrl,
+            thumbnailDataUrl,
+            timestamp: new Date().toISOString(),
+            source,
+            modelUsed: `Gemini ${prediction.model || serverStatus.model}`,
+          };
+        }
+        return {
+          id: `scan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          supported: false,
+          fruitKey: 'other',
+          fruitName: 'Objek Tidak Dikenali',
+          statusKey: 'unsupported',
+          statusLabel: 'Perlu Foto Ulang',
+          confidence: prediction.confidence,
+          recommendation: 'Ambil foto ulang dengan satu buah memenuhi bingkai, fokus tajam, dan pencahayaan merata.',
+          detailNote: prediction.reason || 'Gemini belum dapat memastikan buah pada foto.',
+          storageTip: 'Jangan gunakan hasil yang belum terkonfirmasi untuk menilai keamanan konsumsi.',
+          voiceText: buildVoiceMessage('', 'unsupported'),
+          colorMetrics: features,
+          aiScores: null,
+          imageDataUrl,
+          thumbnailDataUrl,
+          timestamp: new Date().toISOString(),
+          source,
+          modelUsed: `Gemini ${prediction.model || serverStatus.model}`,
+        };
+      }
+    } catch (error) {
+      console.warn('[FruitCheck AI] Gemini tidak tersedia; mencoba model lokal:', error?.message || error);
+    }
+  }
+
   // 1) Custom adapter bila pengguna mengintegrasikan Roboflow / Teachable Machine / API eksternal
   if (customModelAdapter) {
     onProgressMessage?.('Menjalankan model AI kustom...');
