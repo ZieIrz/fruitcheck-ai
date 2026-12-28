@@ -184,11 +184,11 @@ export default function ScannerWorkspace({
             {/* Reticle framing guides when camera is open */}
             {cameraOpen && !isScanning && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
-                <div className="relative h-full w-full max-w-[300px] max-h-[300px] rounded-3xl border-2 border-dashed border-white/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.22)]">
-                  <span className="absolute -top-0.5 -left-0.5 h-8 w-8 rounded-tl-2xl border-t-4 border-l-4 border-emerald-400" />
-                  <span className="absolute -top-0.5 -right-0.5 h-8 w-8 rounded-tr-2xl border-t-4 border-r-4 border-emerald-400" />
-                  <span className="absolute -bottom-0.5 -left-0.5 h-8 w-8 rounded-bl-2xl border-b-4 border-l-4 border-emerald-400" />
-                  <span className="absolute -bottom-0.5 -right-0.5 h-8 w-8 rounded-br-2xl border-b-4 border-r-4 border-emerald-400" />
+                <div className="relative h-full w-full max-w-[300px] max-h-[300px] rounded-3xl border-2 border-dashed border-white/80 shadow-[0_0_0_9999px_rgba(42,18,32,0.28)]">
+                  <span className="absolute -top-0.5 -left-0.5 h-8 w-8 rounded-tl-2xl border-t-4 border-l-4 border-pink-300" />
+                  <span className="absolute -top-0.5 -right-0.5 h-8 w-8 rounded-tr-2xl border-t-4 border-r-4 border-pink-300" />
+                  <span className="absolute -bottom-0.5 -left-0.5 h-8 w-8 rounded-bl-2xl border-b-4 border-l-4 border-pink-300" />
+                  <span className="absolute -bottom-0.5 -right-0.5 h-8 w-8 rounded-br-2xl border-b-4 border-r-4 border-pink-300" />
                 </div>
                 <span className="sr-only">
                   Posisikan buah di tengah layar, lalu tekan Spasi atau Enter untuk mengambil foto.
@@ -199,25 +199,25 @@ export default function ScannerWorkspace({
             {/* Laser scanning overlay while analyzing */}
             {isScanning && (
               <div
-                className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 bg-emerald-950/75 p-6 text-center text-white backdrop-blur-[2px]"
+                className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 bg-rose-950/78 p-6 text-center text-white backdrop-blur-[2px]"
                 role="status"
                 aria-live="polite"
               >
                 <div
-                  className="animate-scan-laser pointer-events-none absolute right-4 left-4 h-1 rounded-full bg-emerald-300 shadow-[0_0_20px_rgba(110,231,183,0.95)]"
+                  className="animate-scan-laser pointer-events-none absolute right-4 left-4 h-1 rounded-full bg-pink-300 shadow-[0_0_20px_rgba(249,168,212,0.95)]"
                   aria-hidden="true"
                 />
                 <div className="relative flex h-20 w-20 items-center justify-center">
-                  <span className="animate-scan-ring absolute inset-0 rounded-full border-2 border-emerald-300" />
-                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/30">
-                    <ScanLine className="h-7 w-7 text-emerald-200" aria-hidden="true" />
+                  <span className="animate-scan-ring absolute inset-0 rounded-full border-2 border-pink-300" />
+                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-pink-500/30">
+                    <ScanLine className="h-7 w-7 text-pink-100" aria-hidden="true" />
                   </span>
                 </div>
                 <div>
                   <p className="text-lg font-extrabold tracking-tight">Menganalisis Buah...</p>
-                  <p className="mt-1 text-sm text-emerald-100">{scanMessage}</p>
+                  <p className="mt-1 text-sm text-pink-100">{scanMessage}</p>
                 </div>
-                <progress className="h-2 w-48 overflow-hidden rounded-full accent-emerald-400" aria-label="Progres analisis buah" />
+                <progress className="h-2 w-48 overflow-hidden rounded-full accent-pink-400" aria-label="Progres analisis buah" />
               </div>
             )}
           </div>
