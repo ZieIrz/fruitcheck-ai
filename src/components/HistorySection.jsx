@@ -115,7 +115,7 @@ export default function HistorySection({
                       {item.statusLabel}
                     </span>
                     <span className="text-xs font-bold" style={{ color: 'var(--text-muted)' }}>
-                      {item.confidence}%
+                      {item.confidence}% AI
                     </span>
                   </div>
 

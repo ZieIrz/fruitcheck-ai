@@ -178,7 +178,7 @@ export default function ResultPanel({
                     <figure className="relative overflow-hidden rounded-3xl" style={{ border: `4px solid ${theme.border}`, backgroundColor: 'var(--bg-subtle)' }}>
                       <img
                         src={result.imageDataUrl}
-                        alt={`Foto ${result.fruitName} dengan kondisi ${result.statusLabel} dan tingkat keyakinan ${result.confidence} persen.`}
+                        alt={`Foto ${result.fruitName} dengan kondisi ${result.statusLabel} dan skor model ${result.confidence} persen.`}
                         className="aspect-square w-full object-cover"
                       />
                       {/* Confidence badge */}
@@ -190,7 +190,7 @@ export default function ResultPanel({
                         }}
                       >
                         <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>{result.confidence}% Yakin</span>
+                        <span>{result.confidence}% Skor AI</span>
                       </div>
 
                       {/* Source badge */}

@@ -29,7 +29,9 @@ const FRUIT_PROMPTS = [
   { key: 'tomat', text: 'a close-up photo of a round smooth red tomato with a green star-shaped stem' },
   { key: 'tomat', text: 'a photo of tomatoes, large round smooth shiny fruits with green leafy stems' },
   { key: 'tomat', text: 'a photo of one round red tomato with glossy unseeded skin and a green calyx' },
-  { key: 'other', text: 'a photo of a different object, person, room, or other fruit' },
+  { key: 'other', text: 'a photo of a different object, person, room, or unrelated scene' },
+  { key: 'other', text: 'a photo of an apple, orange, pepper, or another fruit that is not a banana, strawberry, or tomato' },
+  { key: 'other', text: 'a photo with no clearly visible banana, strawberry, or tomato' },
 ];
 
 const RIPENESS_PROMPTS = {
@@ -147,8 +149,10 @@ self.addEventListener('message', async (event) => {
 
       // Zero-shot scores are relative rankings, not calibrated probabilities. Reject
       // weak/close matches instead of presenting a guess as a confident detection.
-      const fruitIsAmbiguous = Boolean(topFruit && topFruit.key !== 'other' && fruitGap < 0.14);
-      if (!topFruit || topFruit.key === 'other' || topFruit.score < 0.34 || fruitIsAmbiguous) {
+      const fruitIsAmbiguous = Boolean(
+        topFruit && topFruit.key !== 'other' && (topFruit.score < 0.4 || fruitGap < 0.14)
+      );
+      if (!topFruit || topFruit.key === 'other' || fruitIsAmbiguous) {
         self.postMessage({
           id,
           type: 'classify_done',
@@ -176,7 +180,7 @@ self.addEventListener('message', async (event) => {
       const topRipeness = ripenessRanked[0];
       const ripenessGap = (topRipeness?.score || 0) - (ripenessRanked[1]?.score || 0);
 
-      if (!topRipeness || topRipeness.score < 0.34 || ripenessGap < 0.06) {
+      if (!topRipeness || topRipeness.score < 0.4 || ripenessGap < 0.1) {
         self.postMessage({
           id,
           type: 'classify_done',

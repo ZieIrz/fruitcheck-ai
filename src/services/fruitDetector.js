@@ -562,7 +562,8 @@ function calibrateRipenessWithSurface(aiResult, features) {
   const combined = statusScore * 0.7 + fruitConf * 0.3;
   return {
     statusKey,
-    confidence: Math.max(62, Math.min(98, Math.round(combined * 100))),
+    // Relative ensemble score, not a calibrated probability of correctness.
+    confidence: Math.max(0, Math.min(100, Math.round(combined * 100))),
     calibrated: false,
   };
 }
