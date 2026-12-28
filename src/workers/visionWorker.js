@@ -293,11 +293,12 @@ self.addEventListener('message', async (event) => {
         const tinyHealthy = tomatoDecayPrimary.find((item) => item.key === 'sehat');
         const clipRotten = tomatoDecayVerifier.find((item) => item.key === 'busuk');
         const clipHealthy = tomatoDecayVerifier.find((item) => item.key === 'sehat');
-        const tinyDecayStrong = tinyRotten?.score >= 0.36 && tinyRotten.score - (tinyHealthy?.score || 0) >= 0.1;
-        const clipDecayStrong = clipRotten?.score >= 0.36 && clipRotten.score - (clipHealthy?.score || 0) >= 0.1;
+        const tinyDecaySignal = Boolean(tinyRotten && tinyRotten.score >= (tinyHealthy?.score || 0));
+        const clipDecaySignal = Boolean(clipRotten && clipRotten.score >= (clipHealthy?.score || 0));
+        const tinyDecayMargin = (tinyRotten?.score || 0) - (tinyHealthy?.score || 0);
         tomatoDecayDetected = Boolean(
-          (tinyDecayStrong && (!verifier || clipDecayStrong || tinyRotten.score >= 0.5)) ||
-          (verifier && clipDecayStrong && tinyRotten?.score >= 0.34 && tinyRotten.score > (tinyHealthy?.score || 0))
+          (tinyDecaySignal && (!verifier || clipDecaySignal || tinyDecayMargin >= 0.08)) ||
+          (verifier && clipDecaySignal && tinyDecaySignal)
         );
         tomatoDecayScore = verifier
           ? (tinyRotten?.score || 0) * 0.75 + (clipRotten?.score || 0) * 0.25
