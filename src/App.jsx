@@ -466,16 +466,14 @@ export default function App() {
           color: 'var(--text-secondary)',
         }}
       >
-        <div className="mx-auto max-w-5xl space-y-1 text-xs leading-relaxed sm:text-sm">
-          <p className="font-extrabold tracking-wide" style={{ color: 'var(--text-primary)' }}>Created by LULU NURNABILA · KELAS 3ELB · PRODI D4 TEKNIK ELEKTRO</p>
-          <p>
-            <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-              Dosen Pengampu:
-            </span>{' '}
-            Dr. Nyayu Latifah Husni, S.T., M.T.
+        <div className="mx-auto max-w-5xl space-y-1.5 text-xs leading-relaxed sm:text-sm">
+          <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+            Created by Lulu Nurnabila <span aria-hidden="true">·</span> Kelas 3ELB
           </p>
-          <p>PROGRAM STUDI DIV TEKNIK ELEKTRO · JURUSAN TEKNIK ELEKTRO</p>
-          <p>POLITEKNIK NEGERI SRIWIJAYA · 2026</p>
+          <p>Prodi D4 Teknik Elektro <span aria-hidden="true">·</span> Jurusan Teknik Elektro</p>
+          <p>
+            Dosen Pengampu: Dr. Nyayu Latifah Husni, S.T., M.T.
+          </p>
         </div>
       </section>
 
