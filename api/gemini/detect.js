@@ -1,5 +1,6 @@
 const MAX_BODY = 8 * 1024 * 1024;
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const FALLBACK_MODEL = 'gemini-3.6-flash';
 const prompt = `Periksa kondisi satu buah pada foto. Balas HANYA JSON valid dengan format {"fruitKey":"pisang|stroberi|tomat|other","statusKey":"belum_matang|matang|busuk|unsupported","confidence":0-100,"reason":"alasan singkat bahasa Indonesia"}. Kenali buah dari bentuknya, bukan hanya warna.
 
 Aturan tomat: klasifikasikan BUSUK bila tampak salah satu tanda kuat berikut: jamur berbulu putih/abu/hijau yang menempel pada kulit; bercak cokelat atau hitam yang cekung, basah, melunak, atau meluas; kulit keriput/kolaps pada area rusak; atau daging yang tampak hancur/bocor. Tanda busuk tetap berlaku meski sebagian tomat masih merah atau hijau. Jangan menyebut tomat busuk hanya karena warna kulit tidak rata, ada bercak kecil kering, pantulan cahaya, bayangan, atau kelopak/tangkai hijau. Tomat yang hijau merata dan utuh biasanya belum matang; tomat merah yang utuh dan tidak rusak biasanya matang.
@@ -44,9 +45,10 @@ export default async function handler(req, res) {
       },
     });
     let response;
+    let requestModel = MODEL;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`, {
+        response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(requestModel)}:generateContent`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
           body: requestBody,
@@ -62,6 +64,7 @@ export default async function handler(req, res) {
       if (attempt === 0 && response.status === 503) {
         await response.text();
         await new Promise((resolve) => setTimeout(resolve, 700));
+        requestModel = MODEL === FALLBACK_MODEL ? 'gemini-3.5-flash-lite' : FALLBACK_MODEL;
         continue;
       }
       break;
@@ -69,7 +72,13 @@ export default async function handler(req, res) {
     if (!response.ok) {
       const status = response.status;
       console.error(`[Gemini] request failed with HTTP ${status}`);
-      return send(res, 502, { error: status === 429 ? 'Batas permintaan Gemini tercapai.' : 'Gemini gagal menganalisis foto.' });
+      return send(res, 502, {
+        error: status === 429
+          ? 'Batas permintaan Gemini tercapai.'
+          : status === 503
+            ? 'Layanan Gemini sedang sibuk. Coba lagi sebentar lagi.'
+            : 'Gemini gagal menganalisis foto.',
+      });
     }
     const payload = await response.json();
     const raw = payload.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
@@ -87,7 +96,7 @@ export default async function handler(req, res) {
       statusKey: prediction.statusKey,
       confidence: Math.max(0, Math.min(99, Math.round(Number(prediction.confidence) || 0))),
       reason: String(prediction.reason || '').slice(0, 240),
-      model: payload.modelVersion || MODEL,
+      model: payload.modelVersion || requestModel,
     });
   } catch (error) {
     const status = error.name === 'TimeoutError' ? 504 : 500;
