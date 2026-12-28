@@ -63,6 +63,7 @@ const RIPENESS_PROMPTS = {
 };
 
 const classifierPromises = new Map();
+let verifierUnavailable = false;
 let lastProgressSent = -1;
 
 async function getClassifier(modelId) {
@@ -118,12 +119,20 @@ self.addEventListener('message', async (event) => {
 
   if (type === 'preload') {
     try {
-      await Promise.all([getClassifier(MODEL_ID), getClassifier(VERIFIER_MODEL_ID)]);
+      await getClassifier(MODEL_ID);
+      let verifierAvailable = true;
+      try {
+        await getClassifier(VERIFIER_MODEL_ID);
+      } catch {
+        verifierAvailable = false;
+        verifierUnavailable = true;
+      }
       self.postMessage({
         id,
         type: 'preload_done',
         ok: true,
-        modelIds: [MODEL_ID, VERIFIER_MODEL_ID],
+        modelIds: verifierAvailable ? [MODEL_ID, VERIFIER_MODEL_ID] : [MODEL_ID],
+        result: { modelIds: verifierAvailable ? [MODEL_ID, VERIFIER_MODEL_ID] : [MODEL_ID] },
       });
     } catch (err) {
       self.postMessage({
@@ -142,27 +151,36 @@ self.addEventListener('message', async (event) => {
         throw new Error('Data piksel gambar kosong atau tidak valid.');
       }
 
-      const [clf, verifier] = await Promise.all([
-        getClassifier(MODEL_ID),
-        getClassifier(VERIFIER_MODEL_ID),
-      ]);
+      const clf = await getClassifier(MODEL_ID);
+      let verifier = null;
+      if (!verifierUnavailable) {
+        try {
+          verifier = await getClassifier(VERIFIER_MODEL_ID);
+        } catch {
+          verifierUnavailable = true;
+          // TinyCLIP remains usable if the optional verifier cannot be downloaded.
+        }
+      }
       const image = new RawImage(new Uint8ClampedArray(rgbaBuffer), width, height, channels);
 
       // Tahap 1: Identifikasi jenis buah (atau tolak objek di luar dukungan)
       const fruitLabels = FRUIT_PROMPTS.map((p) => p.text);
-      const [fruitRaw, verifierFruitRaw] = await Promise.all([
-        clf(image, fruitLabels),
-        verifier(image, fruitLabels),
-      ]);
+      const fruitRaw = await clf(image, fruitLabels);
+      const verifierFruitRaw = verifier ? await verifier(image, fruitLabels) : null;
       const fruitPrimary = aggregateByKey(fruitRaw, FRUIT_PROMPTS);
-      const fruitVerifier = aggregateByKey(verifierFruitRaw, FRUIT_PROMPTS);
+      const fruitVerifier = verifierFruitRaw
+        ? aggregateByKey(verifierFruitRaw, FRUIT_PROMPTS)
+        : fruitPrimary;
       const primaryTopFruit = fruitPrimary[0];
       const verifierTopFruit = fruitVerifier[0];
       const fruitAgreement = primaryTopFruit?.key === verifierTopFruit?.key;
       const fruitRanked = fruitPrimary.map((item) => ({
         key: item.key,
         score:
-          (item.score + (fruitVerifier.find((candidate) => candidate.key === item.key)?.score || 0)) / 2,
+          verifier
+            ? item.score * 0.75 +
+              (fruitVerifier.find((candidate) => candidate.key === item.key)?.score || 0) * 0.25
+            : item.score,
       })).sort((a, b) => b.score - a.score);
       const topFruit = fruitRanked[0];
       const fruitGap = (topFruit?.score || 0) - (fruitRanked[1]?.score || 0);
@@ -171,10 +189,9 @@ self.addEventListener('message', async (event) => {
       // weak/close matches instead of presenting a guess as a confident detection.
       const bothModelsReject = primaryTopFruit?.key === 'other' && verifierTopFruit?.key === 'other';
       const fruitIsAmbiguous = Boolean(
-        !fruitAgreement ||
-          (topFruit && topFruit.key !== 'other' && (topFruit.score < 0.4 || fruitGap < 0.14))
+        topFruit && topFruit.key !== 'other' && (topFruit.score < 0.34 || fruitGap < 0.08)
       );
-      if (!topFruit || bothModelsReject || fruitIsAmbiguous) {
+      if (!topFruit || topFruit.key === 'other' || bothModelsReject || fruitIsAmbiguous) {
         self.postMessage({
           id,
           type: 'classify_done',
@@ -190,6 +207,7 @@ self.addEventListener('message', async (event) => {
               tinyClip: fruitPrimary,
               clip: fruitVerifier,
               agreement: fruitAgreement,
+              verifierAvailable: Boolean(verifier),
             },
             modelId: MODEL_ID,
           },
@@ -200,24 +218,27 @@ self.addEventListener('message', async (event) => {
       // Tahap 2: Klasifikasi kematangan & pembusukan (multi-prompt ensemble)
       const ripenessDefs = RIPENESS_PROMPTS[topFruit.key];
       const ripenessLabels = ripenessDefs.map((p) => p.text);
-      const [ripenessRaw, verifierRipenessRaw] = await Promise.all([
-        clf(image, ripenessLabels),
-        verifier(image, ripenessLabels),
-      ]);
+      const ripenessRaw = await clf(image, ripenessLabels);
+      const verifierRipenessRaw = verifier ? await verifier(image, ripenessLabels) : null;
       const ripenessPrimary = aggregateByKey(ripenessRaw, ripenessDefs);
-      const ripenessVerifier = aggregateByKey(verifierRipenessRaw, ripenessDefs);
+      const ripenessVerifier = verifierRipenessRaw
+        ? aggregateByKey(verifierRipenessRaw, ripenessDefs)
+        : ripenessPrimary;
       const ripenessPrimaryTop = ripenessPrimary[0];
       const ripenessVerifierTop = ripenessVerifier[0];
       const ripenessAgreement = ripenessPrimaryTop?.key === ripenessVerifierTop?.key;
       const ripenessRanked = ripenessPrimary.map((item) => ({
         key: item.key,
         score:
-          (item.score + (ripenessVerifier.find((candidate) => candidate.key === item.key)?.score || 0)) / 2,
+          verifier
+            ? item.score * 0.75 +
+              (ripenessVerifier.find((candidate) => candidate.key === item.key)?.score || 0) * 0.25
+            : item.score,
       })).sort((a, b) => b.score - a.score);
       const topRipeness = ripenessRanked[0];
       const ripenessGap = (topRipeness?.score || 0) - (ripenessRanked[1]?.score || 0);
 
-      if (!topRipeness || !ripenessAgreement || topRipeness.score < 0.4 || ripenessGap < 0.1) {
+      if (!topRipeness || topRipeness.score < 0.34 || ripenessGap < 0.06) {
         self.postMessage({
           id,
           type: 'classify_done',
@@ -233,6 +254,7 @@ self.addEventListener('message', async (event) => {
               tinyClip: ripenessPrimary,
               clip: ripenessVerifier,
               agreement: ripenessAgreement,
+              verifierAvailable: Boolean(verifier),
             },
             modelId: MODEL_ID,
           },
@@ -252,13 +274,14 @@ self.addEventListener('message', async (event) => {
           statusKey: topRipeness.key,
           statusScore: topRipeness.score,
           ripenessScores: ripenessRanked,
-          modelIds: [MODEL_ID, VERIFIER_MODEL_ID],
+          modelIds: verifier ? [MODEL_ID, VERIFIER_MODEL_ID] : [MODEL_ID],
           modelScores: {
             fruit: { tinyClip: fruitPrimary, clip: fruitVerifier, agreement: fruitAgreement },
             ripeness: {
               tinyClip: ripenessPrimary,
               clip: ripenessVerifier,
               agreement: ripenessAgreement,
+              verifierAvailable: Boolean(verifier),
             },
           },
         },

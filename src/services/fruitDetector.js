@@ -295,11 +295,14 @@ export async function preloadAIModel() {
   });
 
   try {
-    await sendWorkerMessage({ type: 'preload' }, 180000);
+    const preloadResult = await sendWorkerMessage({ type: 'preload' }, 180000);
+    const modelsLoaded = preloadResult?.modelIds?.length || 1;
     updateAIStatus({
       state: 'ready',
       progress: 100,
-      message: 'Dua model AI vision siap digunakan',
+      message: modelsLoaded > 1
+        ? 'TinyCLIP dan CLIP siap; CLIP menjadi pemeriksa tambahan'
+        : 'TinyCLIP siap digunakan',
     });
     return true;
   } catch {
@@ -622,7 +625,7 @@ export async function detectFruit(input, options = {}) {
     };
   }
 
-  // 2) Ensemble TinyCLIP + CLIP: kedua model harus sepakat pada jenis dan status buah.
+  // 2) TinyCLIP utama dengan CLIP berbobot ringan bila tersedia.
   if (!skipAI && typeof Worker !== 'undefined') {
     try {
       onProgressMessage?.(
@@ -655,7 +658,7 @@ export async function detectFruit(input, options = {}) {
       updateAIStatus({
         state: 'ready',
         progress: 100,
-        message: 'Dua model AI vision siap digunakan',
+        message: 'Model AI vision siap digunakan',
       });
 
       // Objek di luar Pisang / Stroberi / Tomat
@@ -689,7 +692,7 @@ export async function detectFruit(input, options = {}) {
           thumbnailDataUrl,
           timestamp: new Date().toISOString(),
           source,
-          modelUsed: AI_MODEL_NAME,
+          modelUsed: aiResult.modelIds?.length > 1 ? AI_MODEL_NAME : 'TinyCLIP-ViT-40M',
         };
       }
 
@@ -723,8 +726,8 @@ export async function detectFruit(input, options = {}) {
         timestamp: new Date().toISOString(),
         source,
         modelUsed: calibrated.calibrated
-          ? `${AI_MODEL_NAME} + Kalibrasi Permukaan`
-          : AI_MODEL_NAME,
+          ? `${aiResult.modelIds?.length > 1 ? AI_MODEL_NAME : 'TinyCLIP-ViT-40M'} + Kalibrasi Permukaan`
+          : aiResult.modelIds?.length > 1 ? AI_MODEL_NAME : 'TinyCLIP-ViT-40M',
       };
     } catch (err) {
       const errMsg = err?.message || String(err);

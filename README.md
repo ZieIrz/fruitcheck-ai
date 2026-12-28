@@ -13,7 +13,7 @@ Aplikasi web modern, interaktif, dan ramah aksesibilitas untuk mendeteksi tingka
 - **Kamera Langsung & Drag & Drop:** Mendukung `getUserMedia` (prioritas kamera belakang di HP) serta unggah JPG/PNG/WEBP.
 - **Mode Uji Coba Cepat:** Dilengkapi 9 contoh gambar buah siap pakai tanpa perlu mengunggah foto.
 - **Riwayat Deteksi Lokal:** Tersimpan di `localStorage` lengkap dengan thumbnail, waktu, dan tombol dengar ulang.
-- **Deteksi visual dua model:** Menggabungkan TinyCLIP-ViT-40M ONNX dengan CLIP ViT-B/32 ONNX melalui `@huggingface/transformers`. Hasil jenis buah dan status kematangan hanya diterima ketika kedua model sepakat; selain itu aplikasi meminta foto ulang. Model CLIP kedua memakai bobot ONNX berlisensi MIT. Keduanya diunduh dan disimpan di cache browser saat pertama kali digunakan. Skor model bukan jaminan keamanan konsumsi. Hook `registerCustomModel()` tersedia untuk integrasi model eksternal.
+- **Deteksi visual dengan model pembanding:** TinyCLIP-ViT-40M menjadi model utama; CLIP ViT-B/32 ONNX memberi bobot pembanding yang lebih kecil saat tersedia. TinyCLIP tetap berjalan sendiri bila CLIP gagal dimuat. Hasil yang skornya rendah atau berdekatan meminta foto ulang. Model CLIP kedua memakai bobot ONNX berlisensi MIT. Unduhan pertamanya lebih besar dan disimpan di cache browser. Skor model bukan jaminan keamanan konsumsi. Hook `registerCustomModel()` tersedia untuk integrasi model eksternal.
 
 ## Menjalankan Secara Lokal
 ```bash
