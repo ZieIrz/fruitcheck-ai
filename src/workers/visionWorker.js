@@ -361,9 +361,7 @@ self.addEventListener('message', async (event) => {
       let tomatoDecayDetected = false;
       let tomatoDecayScore = 0;
       let tomatoDecayScores = null;
-      let tomatoPixelDamage = null;
       if (topFruit.key === 'tomat') {
-        tomatoPixelDamage = detectTomatoSurfaceDamage(image.data, width, height);
         const tomatoDecayLabels = TOMATO_DECAY_PROMPTS.map((prompt) => prompt.text);
         const tomatoDecayRaw = await clf(image, tomatoDecayLabels);
         const verifierTomatoDecayRaw = verifier ? await verifier(image, tomatoDecayLabels) : null;
@@ -375,12 +373,14 @@ self.addEventListener('message', async (event) => {
         const tinyHealthy = tomatoDecayPrimary.find((item) => item.key === 'sehat');
         const clipRotten = tomatoDecayVerifier.find((item) => item.key === 'busuk');
         const clipHealthy = tomatoDecayVerifier.find((item) => item.key === 'sehat');
-        const tinyDecaySignal = Boolean(tinyRotten && tinyRotten.score >= (tinyHealthy?.score || 0));
-        const clipDecaySignal = Boolean(clipRotten && clipRotten.score >= (clipHealthy?.score || 0));
-        const tinyDecayMargin = (tinyRotten?.score || 0) - (tinyHealthy?.score || 0);
-        tomatoDecayDetected = Boolean(tomatoPixelDamage.detected ||
-          (tinyDecaySignal && (!verifier || clipDecaySignal || tinyDecayMargin >= 0.08)) ||
-          (verifier && clipDecaySignal && tinyDecaySignal)
+        const tinyDecayStrong = tinyRotten?.score >= 0.34 &&
+          tinyRotten.score - (tinyHealthy?.score || 0) >= 0.08;
+        const clipDecayStrong = clipRotten?.score >= 0.34 &&
+          clipRotten.score - (clipHealthy?.score || 0) >= 0.08;
+        tomatoDecayDetected = Boolean(
+          (tinyDecayStrong && (!verifier || clipDecayStrong || tinyRotten.score >= 0.56)) ||
+          (verifier && clipDecayStrong && tinyRotten?.score >= 0.34 &&
+            tinyRotten.score > (tinyHealthy?.score || 0))
         );
         tomatoDecayScore = verifier
           ? (tinyRotten?.score || 0) * 0.75 + (clipRotten?.score || 0) * 0.25
@@ -389,13 +389,10 @@ self.addEventListener('message', async (event) => {
           tinyClip: tomatoDecayPrimary,
           clip: tomatoDecayVerifier,
           detected: tomatoDecayDetected,
-          pixelDamage: tomatoPixelDamage,
         };
       }
       const spoilageDetected = moldDetected || tomatoDecayDetected;
-      const spoilageScore = tomatoDecayDetected
-        ? Math.max(tomatoDecayScore, tomatoPixelDamage?.detected ? 0.55 : 0)
-        : moldScore;
+      const spoilageScore = tomatoDecayDetected ? tomatoDecayScore : moldScore;
 
       // Tahap 2: Klasifikasi kematangan & pembusukan (multi-prompt ensemble)
       const ripenessDefs = RIPENESS_PROMPTS[topFruit.key];
