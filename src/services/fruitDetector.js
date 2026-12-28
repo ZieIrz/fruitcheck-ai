@@ -680,7 +680,9 @@ export async function detectFruit(input, options = {}) {
         statusLabel: ripeness.label,
         confidence: prediction.confidence,
         recommendation: ripeness.recommendation,
-        detailNote: ripeness.detailNote,
+        detailNote: aiResult.moldDetected
+          ? `${ripeness.detailNote} Pola jamur putih terdeteksi pada permukaan buah.`
+          : ripeness.detailNote,
         storageTip: ripeness.storageTip,
         voiceText: buildVoiceMessage(fruit.name, ripeness.key),
         colorMetrics: features,

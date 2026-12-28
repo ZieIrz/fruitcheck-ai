@@ -62,6 +62,27 @@ const RIPENESS_PROMPTS = {
   ],
 };
 
+const MOLD_PROMPTS = {
+  pisang: [
+    { key: 'jamur', text: 'a close-up photo of a banana peel with visible fuzzy white mold growing in patches on the skin' },
+    { key: 'jamur', text: 'a spoiled banana with white fuzzy fungal growth attached to the peel, not just a reflection' },
+    { key: 'bersih', text: 'a clean banana peel with natural highlights and no fuzzy white growth' },
+    { key: 'bersih', text: 'a fresh banana with clean yellow or green peel and no mold on its surface' },
+  ],
+  stroberi: [
+    { key: 'jamur', text: 'a close-up photo of a strawberry with visible fuzzy white mold growing in patches on the red skin' },
+    { key: 'jamur', text: 'a spoiled strawberry with white fuzzy fungal growth attached to the fruit, not its normal seeds' },
+    { key: 'bersih', text: 'a clean ripe strawberry with normal pale seeds and no fuzzy mold' },
+    { key: 'bersih', text: 'a fresh strawberry with natural highlights and clean skin, no white fungal growth' },
+  ],
+  tomat: [
+    { key: 'jamur', text: 'a close-up photo of a tomato with visible fuzzy white mold growing in patches on the skin' },
+    { key: 'jamur', text: 'a spoiled tomato with white fuzzy fungal growth attached to the peel, not a light reflection' },
+    { key: 'bersih', text: 'a clean ripe tomato with natural highlights and no fuzzy white growth' },
+    { key: 'bersih', text: 'a fresh tomato with clean red or green skin and no mold on its surface' },
+  ],
+};
+
 const classifierPromises = new Map();
 let verifierUnavailable = false;
 let lastProgressSent = -1;
@@ -215,6 +236,33 @@ self.addEventListener('message', async (event) => {
         return;
       }
 
+      // Check visible white fuzzy growth separately. This is a spoilage signal even
+      // when the general ripeness prompts are uncertain. Normal strawberry seeds
+      // and glossy highlights are represented in the clean counter-prompts.
+      const moldDefs = MOLD_PROMPTS[topFruit.key];
+      const moldLabels = moldDefs.map((prompt) => prompt.text);
+      const moldRaw = await clf(image, moldLabels);
+      const verifierMoldRaw = verifier ? await verifier(image, moldLabels) : null;
+      const moldPrimary = aggregateByKey(moldRaw, moldDefs);
+      const moldVerifier = verifierMoldRaw
+        ? aggregateByKey(verifierMoldRaw, moldDefs)
+        : moldPrimary;
+      const tinyMold = moldPrimary[0];
+      const clipMold = moldVerifier[0];
+      const tinyMoldScore = moldPrimary.find((item) => item.key === 'jamur')?.score || 0;
+      const tinyCleanScore = moldPrimary.find((item) => item.key === 'bersih')?.score || 0;
+      const clipMoldScore = moldVerifier.find((item) => item.key === 'jamur')?.score || 0;
+      const clipCleanScore = moldVerifier.find((item) => item.key === 'bersih')?.score || 0;
+      const tinyMoldStrong = tinyMold?.key === 'jamur' && tinyMoldScore >= 0.34 &&
+        tinyMoldScore - tinyCleanScore >= 0.08;
+      const clipMoldStrong = clipMold?.key === 'jamur' && clipMoldScore >= 0.34 &&
+        clipMoldScore - clipCleanScore >= 0.08;
+      const moldDetected = Boolean(
+        (tinyMoldStrong && (!verifier || clipMoldStrong || tinyMoldScore >= 0.58)) ||
+        (verifier && clipMoldStrong && tinyMoldScore >= 0.34 && tinyMoldScore > tinyCleanScore)
+      );
+      const moldScore = verifier ? tinyMoldScore * 0.75 + clipMoldScore * 0.25 : tinyMoldScore;
+
       // Tahap 2: Klasifikasi kematangan & pembusukan (multi-prompt ensemble)
       const ripenessDefs = RIPENESS_PROMPTS[topFruit.key];
       const ripenessLabels = ripenessDefs.map((p) => p.text);
@@ -238,7 +286,7 @@ self.addEventListener('message', async (event) => {
       const topRipeness = ripenessRanked[0];
       const ripenessGap = (topRipeness?.score || 0) - (ripenessRanked[1]?.score || 0);
 
-      if (!topRipeness || topRipeness.score < 0.34 || ripenessGap < 0.06) {
+      if (!moldDetected && (!topRipeness || topRipeness.score < 0.34 || ripenessGap < 0.06)) {
         self.postMessage({
           id,
           type: 'classify_done',
@@ -255,12 +303,20 @@ self.addEventListener('message', async (event) => {
               clip: ripenessVerifier,
               agreement: ripenessAgreement,
               verifierAvailable: Boolean(verifier),
+              mold: { tinyClip: moldPrimary, clip: moldVerifier, detected: moldDetected },
             },
             modelId: MODEL_ID,
           },
         });
         return;
       }
+
+      const finalRipenessScores = moldDetected
+        ? ripenessRanked.map((item) => ({
+            ...item,
+            score: item.key === 'busuk' ? Math.max(item.score, moldScore) : item.score,
+          })).sort((a, b) => b.score - a.score)
+        : ripenessRanked;
 
       self.postMessage({
         id,
@@ -271,9 +327,10 @@ self.addEventListener('message', async (event) => {
           fruitKey: topFruit.key,
           fruitScore: topFruit.score,
           fruitScores: fruitRanked,
-          statusKey: topRipeness.key,
-          statusScore: topRipeness.score,
-          ripenessScores: ripenessRanked,
+          statusKey: moldDetected ? 'busuk' : topRipeness.key,
+          statusScore: moldDetected ? Math.max(moldScore, 0.34) : topRipeness.score,
+          ripenessScores: finalRipenessScores,
+          moldDetected,
           modelIds: verifier ? [MODEL_ID, VERIFIER_MODEL_ID] : [MODEL_ID],
           modelScores: {
             fruit: { tinyClip: fruitPrimary, clip: fruitVerifier, agreement: fruitAgreement },
@@ -283,6 +340,7 @@ self.addEventListener('message', async (event) => {
               agreement: ripenessAgreement,
               verifierAvailable: Boolean(verifier),
             },
+            mold: { tinyClip: moldPrimary, clip: moldVerifier, detected: moldDetected },
           },
         },
       });
