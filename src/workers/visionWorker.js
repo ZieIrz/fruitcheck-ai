@@ -87,14 +87,15 @@ const MOLD_PROMPTS = {
 };
 
 const TOMATO_DECAY_PROMPTS = [
-  { key: 'busuk', text: 'a rotten tomato with sunken brown or black lesions and visibly decaying flesh' },
-  { key: 'busuk', text: 'a spoiled tomato with wrinkled collapsed skin, soft rot, and dark damaged patches' },
-  { key: 'busuk', text: 'a tomato covered with mold or spreading brown black rot on the fruit surface' },
+  { key: 'busuk', text: 'a rotten tomato with sunken wet brown or black lesions and visibly decaying flesh' },
+  { key: 'busuk', text: 'a spoiled tomato with wrinkled collapsed skin around soft dark damaged patches' },
+  { key: 'busuk', text: 'a tomato with attached fuzzy white gray or green mold growing on the skin' },
   { key: 'busuk', text: 'a close-up of a decaying tomato with mushy leaking areas and severe surface damage' },
+  { key: 'busuk', text: 'a red and green tomato with obvious mold, wrinkled skin, and spreading black rot' },
   { key: 'sehat', text: 'a healthy firm ripe red tomato with intact smooth skin and natural highlights' },
-  { key: 'sehat', text: 'a healthy green unripe tomato with an intact firm surface' },
+  { key: 'sehat', text: 'a healthy green unripe tomato with an intact firm surface and even green skin' },
   { key: 'sehat', text: 'a ripe tomato with a green leafy stem and natural shadows but no rotting damage' },
-  { key: 'sehat', text: 'a firm tomato with naturally uneven color and an intact peel, not rotten' },
+  { key: 'sehat', text: 'a firm tomato with naturally uneven red and green color and intact peel, not rotten' },
 ];
 
 const classifierPromises = new Map();

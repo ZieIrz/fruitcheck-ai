@@ -1,6 +1,10 @@
 const MAX_BODY = 8 * 1024 * 1024;
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-const prompt = `Periksa foto satu buah. Balas HANYA JSON valid dengan format {"fruitKey":"pisang|stroberi|tomat|other","statusKey":"belum_matang|matang|busuk|unsupported","confidence":0-100,"reason":"alasan singkat bahasa Indonesia"}. Identifikasi jenis buah dari bentuk keseluruhan, jangan hanya warna. Status busuk perlu bukti visual kerusakan nyata seperti jamur berbulu (termasuk putih), bagian berlendir/kolaps, busuk cekung, atau pembusukan luas. Bercak warna, biji, pantulan, kulit pisang berbintik kecil, dan warna gelap karena bayangan bukan bukti busuk. Tomat merah yang mulus/utuh adalah matang. Jika bukti busuk tidak jelas, pilih matang atau belum_matang berdasarkan buahnya. Jika foto buram, objek kecil, atau jenisnya tidak yakin, gunakan other dan unsupported. Jangan menilai keamanan konsumsi secara pasti.`;
+const prompt = `Periksa kondisi satu buah pada foto. Balas HANYA JSON valid dengan format {"fruitKey":"pisang|stroberi|tomat|other","statusKey":"belum_matang|matang|busuk|unsupported","confidence":0-100,"reason":"alasan singkat bahasa Indonesia"}. Kenali buah dari bentuknya, bukan hanya warna.
+
+Aturan tomat: klasifikasikan BUSUK bila tampak salah satu tanda kuat berikut: jamur berbulu putih/abu/hijau yang menempel pada kulit; bercak cokelat atau hitam yang cekung, basah, melunak, atau meluas; kulit keriput/kolaps pada area rusak; atau daging yang tampak hancur/bocor. Tanda busuk tetap berlaku meski sebagian tomat masih merah atau hijau. Jangan menyebut tomat busuk hanya karena warna kulit tidak rata, ada bercak kecil kering, pantulan cahaya, bayangan, atau kelopak/tangkai hijau. Tomat yang hijau merata dan utuh biasanya belum matang; tomat merah yang utuh dan tidak rusak biasanya matang.
+
+Untuk buah lain, busuk memerlukan jamur yang tampak, bagian lembek/kolaps, atau pembusukan luas. Bintik kecil alami pada pisang dan biji stroberi bukan tanda busuk. Jika kondisi foto terlalu buram untuk memastikan, pilih status yang paling mungkin dan turunkan confidence; gunakan other/unsupported hanya jika jenis buahnya tidak jelas. Jangan menilai keamanan konsumsi secara pasti.`;
 
 function send(res, status, body) {
   res.setHeader('cache-control', 'no-store');
