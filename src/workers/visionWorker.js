@@ -83,6 +83,17 @@ const MOLD_PROMPTS = {
   ],
 };
 
+const TOMATO_DECAY_PROMPTS = [
+  { key: 'busuk', text: 'a rotten tomato with sunken brown or black lesions and visibly decaying flesh' },
+  { key: 'busuk', text: 'a spoiled tomato with wrinkled collapsed skin, soft rot, and dark damaged patches' },
+  { key: 'busuk', text: 'a tomato covered with mold or spreading brown black rot on the fruit surface' },
+  { key: 'busuk', text: 'a close-up of a decaying tomato with mushy leaking areas and severe surface damage' },
+  { key: 'sehat', text: 'a healthy firm ripe red tomato with intact smooth skin and natural highlights' },
+  { key: 'sehat', text: 'a healthy green unripe tomato with an intact firm surface' },
+  { key: 'sehat', text: 'a ripe tomato with a green leafy stem and natural shadows but no rotting damage' },
+  { key: 'sehat', text: 'a firm tomato with naturally uneven color and an intact peel, not rotten' },
+];
+
 const classifierPromises = new Map();
 let verifierUnavailable = false;
 let lastProgressSent = -1;
@@ -263,6 +274,39 @@ self.addEventListener('message', async (event) => {
       );
       const moldScore = verifier ? tinyMoldScore * 0.75 + clipMoldScore * 0.25 : tinyMoldScore;
 
+      let tomatoDecayDetected = false;
+      let tomatoDecayScore = 0;
+      let tomatoDecayScores = null;
+      if (topFruit.key === 'tomat') {
+        const tomatoDecayLabels = TOMATO_DECAY_PROMPTS.map((prompt) => prompt.text);
+        const tomatoDecayRaw = await clf(image, tomatoDecayLabels);
+        const verifierTomatoDecayRaw = verifier ? await verifier(image, tomatoDecayLabels) : null;
+        const tomatoDecayPrimary = aggregateByKey(tomatoDecayRaw, TOMATO_DECAY_PROMPTS);
+        const tomatoDecayVerifier = verifierTomatoDecayRaw
+          ? aggregateByKey(verifierTomatoDecayRaw, TOMATO_DECAY_PROMPTS)
+          : tomatoDecayPrimary;
+        const tinyRotten = tomatoDecayPrimary.find((item) => item.key === 'busuk');
+        const tinyHealthy = tomatoDecayPrimary.find((item) => item.key === 'sehat');
+        const clipRotten = tomatoDecayVerifier.find((item) => item.key === 'busuk');
+        const clipHealthy = tomatoDecayVerifier.find((item) => item.key === 'sehat');
+        const tinyDecayStrong = tinyRotten?.score >= 0.36 && tinyRotten.score - (tinyHealthy?.score || 0) >= 0.1;
+        const clipDecayStrong = clipRotten?.score >= 0.36 && clipRotten.score - (clipHealthy?.score || 0) >= 0.1;
+        tomatoDecayDetected = Boolean(
+          (tinyDecayStrong && (!verifier || clipDecayStrong || tinyRotten.score >= 0.62)) ||
+          (verifier && clipDecayStrong && tinyRotten?.score >= 0.34 && tinyRotten.score > (tinyHealthy?.score || 0))
+        );
+        tomatoDecayScore = verifier
+          ? (tinyRotten?.score || 0) * 0.75 + (clipRotten?.score || 0) * 0.25
+          : tinyRotten?.score || 0;
+        tomatoDecayScores = {
+          tinyClip: tomatoDecayPrimary,
+          clip: tomatoDecayVerifier,
+          detected: tomatoDecayDetected,
+        };
+      }
+      const spoilageDetected = moldDetected || tomatoDecayDetected;
+      const spoilageScore = tomatoDecayDetected ? tomatoDecayScore : moldScore;
+
       // Tahap 2: Klasifikasi kematangan & pembusukan (multi-prompt ensemble)
       const ripenessDefs = RIPENESS_PROMPTS[topFruit.key];
       const ripenessLabels = ripenessDefs.map((p) => p.text);
@@ -286,7 +330,7 @@ self.addEventListener('message', async (event) => {
       const topRipeness = ripenessRanked[0];
       const ripenessGap = (topRipeness?.score || 0) - (ripenessRanked[1]?.score || 0);
 
-      if (!moldDetected && (!topRipeness || topRipeness.score < 0.34 || ripenessGap < 0.06)) {
+      if (!spoilageDetected && (!topRipeness || topRipeness.score < 0.34 || ripenessGap < 0.06)) {
         self.postMessage({
           id,
           type: 'classify_done',
@@ -304,6 +348,7 @@ self.addEventListener('message', async (event) => {
               agreement: ripenessAgreement,
               verifierAvailable: Boolean(verifier),
               mold: { tinyClip: moldPrimary, clip: moldVerifier, detected: moldDetected },
+              tomatoDecay: tomatoDecayScores,
             },
             modelId: MODEL_ID,
           },
@@ -311,10 +356,10 @@ self.addEventListener('message', async (event) => {
         return;
       }
 
-      const finalRipenessScores = moldDetected
+      const finalRipenessScores = spoilageDetected
         ? ripenessRanked.map((item) => ({
             ...item,
-            score: item.key === 'busuk' ? Math.max(item.score, moldScore) : item.score,
+            score: item.key === 'busuk' ? Math.max(item.score, spoilageScore) : item.score,
           })).sort((a, b) => b.score - a.score)
         : ripenessRanked;
 
@@ -327,10 +372,12 @@ self.addEventListener('message', async (event) => {
           fruitKey: topFruit.key,
           fruitScore: topFruit.score,
           fruitScores: fruitRanked,
-          statusKey: moldDetected ? 'busuk' : topRipeness.key,
-          statusScore: moldDetected ? Math.max(moldScore, 0.34) : topRipeness.score,
+          statusKey: spoilageDetected ? 'busuk' : topRipeness.key,
+          statusScore: spoilageDetected ? Math.max(spoilageScore, 0.34) : topRipeness.score,
           ripenessScores: finalRipenessScores,
           moldDetected,
+          tomatoDecayDetected,
+          spoilageDetected,
           modelIds: verifier ? [MODEL_ID, VERIFIER_MODEL_ID] : [MODEL_ID],
           modelScores: {
             fruit: { tinyClip: fruitPrimary, clip: fruitVerifier, agreement: fruitAgreement },
@@ -341,6 +388,7 @@ self.addEventListener('message', async (event) => {
               verifierAvailable: Boolean(verifier),
             },
             mold: { tinyClip: moldPrimary, clip: moldVerifier, detected: moldDetected },
+            tomatoDecay: tomatoDecayScores,
           },
         },
       });

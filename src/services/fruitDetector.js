@@ -680,9 +680,11 @@ export async function detectFruit(input, options = {}) {
         statusLabel: ripeness.label,
         confidence: prediction.confidence,
         recommendation: ripeness.recommendation,
-        detailNote: aiResult.moldDetected
-          ? `${ripeness.detailNote} Pola jamur putih terdeteksi pada permukaan buah.`
-          : ripeness.detailNote,
+        detailNote: aiResult.tomatoDecayDetected
+          ? `${ripeness.detailNote} Terdeteksi bercak busuk cekung, kulit kolaps/keriput, atau kerusakan tomat yang kuat.`
+          : aiResult.moldDetected
+            ? `${ripeness.detailNote} Pola jamur putih terdeteksi pada permukaan buah.`
+            : ripeness.detailNote,
         storageTip: ripeness.storageTip,
         voiceText: buildVoiceMessage(fruit.name, ripeness.key),
         colorMetrics: features,

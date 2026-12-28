@@ -13,7 +13,7 @@ Aplikasi web modern, interaktif, dan ramah aksesibilitas untuk mendeteksi tingka
 - **Kamera Langsung & Drag & Drop:** Mendukung `getUserMedia` (prioritas kamera belakang di HP) serta unggah JPG/PNG/WEBP.
 - **Mode Uji Coba Cepat:** Dilengkapi 9 contoh gambar buah siap pakai tanpa perlu mengunggah foto.
 - **Riwayat Deteksi Lokal:** Tersimpan di `localStorage` lengkap dengan thumbnail, waktu, dan tombol dengar ulang.
-- **Deteksi visual dengan model pembanding:** TinyCLIP-ViT-40M menjadi model utama; CLIP ViT-B/32 ONNX memberi bobot pembanding yang lebih kecil saat tersedia. TinyCLIP tetap berjalan sendiri bila CLIP gagal dimuat. Pemeriksaan terpisah mencari pertumbuhan jamur putih berbulu dan menaikkan hasil ke **Busuk** ketika sinyalnya kuat. Model CLIP kedua memakai bobot ONNX berlisensi MIT. Unduhan pertamanya lebih besar dan disimpan di cache browser. Skor model bukan jaminan keamanan konsumsi. Hook `registerCustomModel()` tersedia untuk integrasi model eksternal.
+- **Deteksi visual dengan model pembanding:** TinyCLIP-ViT-40M menjadi model utama; CLIP ViT-B/32 ONNX memberi bobot pembanding yang lebih kecil saat tersedia. TinyCLIP tetap berjalan sendiri bila CLIP gagal dimuat. Pemeriksaan terpisah mencari jamur putih berbulu pada buah dan bercak busuk cekung, kulit kolaps, atau kerusakan berat pada tomat. Sinyal pembusukan yang kuat memberi status **Busuk**. Model CLIP kedua memakai bobot ONNX berlisensi MIT. Unduhan pertamanya lebih besar dan disimpan di cache browser. Skor model bukan jaminan keamanan konsumsi. Hook `registerCustomModel()` tersedia untuk integrasi model eksternal.
 
 ## Menjalankan Secara Lokal
 ```bash
